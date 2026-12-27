@@ -232,9 +232,12 @@ public class ClientHandler implements Runnable {
     }
 
     private void handleGroupCreate(String line) {
-        String csv = Protocol.payload(line);
-        log("Nhận yêu cầu tạo nhóm từ " + clientName + " với thành viên: " + csv);
-        server.createGroup(clientName, Protocol.parseNameList(csv));
+        String[] parts = Protocol.fields(line, 3);
+        String csv = (parts.length >= 2) ? parts[1] : "";
+        String groupName = (parts.length >= 3) ? parts[2].trim() : null;
+        log("Nhận yêu cầu tạo nhóm từ " + clientName + " với thành viên: " + csv
+                + ((groupName != null && !groupName.isEmpty()) ? " (tên: " + groupName + ")" : ""));
+        server.createGroup(clientName, Protocol.parseNameList(csv), groupName);
     }
 
     private void handleGroupLeave(String line) {

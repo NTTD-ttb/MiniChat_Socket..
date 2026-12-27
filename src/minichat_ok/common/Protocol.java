@@ -32,7 +32,8 @@ import java.util.List;
  *   <li>{@code GROUP|ma-nhom|ds-thanh-vien} — Server thông báo nhóm cho thành viên.</li>
  *   <li>{@code GMSG|ma-nhom|noi dung} — Client gửi tin nhắn nhóm; Server gửi xuống
  *       dạng {@code GMSG|ma-nhom|nguoi-gui|noi dung}.</li>
- *   <li>{@code GROUP_CREATE|ds-thanh-vien} — Client yêu cầu tạo nhóm.</li>
+ *   <li>{@code GROUP_CREATE|ds-thanh-vien[|ten-nhom]} — Client yêu cầu tạo nhóm
+ *       (tên nhóm là tùy chọn).</li>
  *   <li>{@code GLEAVE|ma-nhom} — Client yêu cầu rời nhóm.</li>
  *   <li>{@code GLEFT|ma-nhom|ten|ly-do} — Server báo một thành viên đã rời nhóm.</li>
  *   <li>{@code GDEL|ma-nhom|ly-do} — Server báo nhóm đã bị xóa (quản trị viên xóa nhóm
@@ -282,13 +283,30 @@ public final class Protocol {
     }
 
     /**
-     * Tạo dòng yêu cầu tạo nhóm (Client gửi lên Server).
+     * Tạo dòng yêu cầu tạo nhóm (Client gửi lên Server, dùng tên mặc định).
      *
      * @param memberNames tên các thành viên được mời (không gồm người tạo)
      * @return dòng dạng {@code GROUP_CREATE|Client-2,Client-3}
      */
     public static String groupCreateMessage(Collection<String> memberNames) {
-        return TYPE_GROUP_CREATE + SEPARATOR + joinNames(memberNames);
+        return groupCreateMessage(memberNames, null);
+    }
+
+    /**
+     * Tạo dòng yêu cầu tạo nhóm kèm tên nhóm tùy chọn (Client gửi lên Server).
+     *
+     * @param memberNames tên các thành viên được mời (không gồm người tạo)
+     * @param groupName   tên nhóm (có thể {@code null}/rỗng để Server đặt tên mặc định)
+     * @return dòng dạng {@code GROUP_CREATE|Client-2,Client-3} hoặc
+     *         {@code GROUP_CREATE|Client-2,Client-3|Tên nhóm}
+     */
+    public static String groupCreateMessage(Collection<String> memberNames, String groupName) {
+        String base = TYPE_GROUP_CREATE + SEPARATOR + joinNames(memberNames);
+        String trimmedName = (groupName != null) ? sanitize(groupName).trim() : "";
+        if (trimmedName.isEmpty()) {
+            return base;
+        }
+        return base + SEPARATOR + trimmedName;
     }
 
     /**

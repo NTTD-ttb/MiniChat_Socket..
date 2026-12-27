@@ -437,22 +437,40 @@ public class ChatClient {
     }
 
     /**
-     * Yêu cầu tạo nhóm với danh sách thành viên được mời.
-     *
-     * <p>Client kiểm tra sơ bộ số thành viên; server kiểm tra lại toàn bộ (thành viên
-     * tồn tại, đủ số lượng tối thiểu {@link Protocol#MIN_GROUP_MEMBERS}, giới hạn nhóm).</p>
+     * Yêu cầu tạo nhóm với danh sách thành viên được mời (dùng tên mặc định).
      *
      * @param memberNames tên các thành viên được mời (không gồm chính mình)
      * @throws IOException              nếu chưa kết nối hoặc không gửi được
      * @throws IllegalArgumentException nếu danh sách không đủ thành viên
      */
     public void createGroup(List<String> memberNames) throws IOException {
+        createGroup(memberNames, null);
+    }
+
+    /**
+     * Yêu cầu tạo nhóm với danh sách thành viên được mời và tên nhóm tùy chọn.
+     *
+     * <p>Client kiểm tra sơ bộ số thành viên và độ dài tên nhóm; server kiểm tra lại
+     * toàn bộ (thành viên tồn tại, đủ số lượng tối thiểu
+     * {@link Protocol#MIN_GROUP_MEMBERS}, giới hạn nhóm).</p>
+     *
+     * @param memberNames tên các thành viên được mời (không gồm chính mình)
+     * @param groupName   tên nhóm (có thể {@code null}/rỗng để dùng tên mặc định)
+     * @throws IOException              nếu chưa kết nối hoặc không gửi được
+     * @throws IllegalArgumentException nếu danh sách không đủ thành viên hoặc tên quá dài
+     */
+    public void createGroup(List<String> memberNames, String groupName) throws IOException {
         List<String> cleaned = Protocol.parseNameList(Protocol.joinNames(memberNames));
         if (cleaned.size() + 1 < Protocol.MIN_GROUP_MEMBERS) {
             throw new IllegalArgumentException("Nhóm cần ít nhất " + Protocol.MIN_GROUP_MEMBERS
                     + " thành viên (bạn và " + (Protocol.MIN_GROUP_MEMBERS - 1) + " người khác).");
         }
-        sendLine(Protocol.groupCreateMessage(cleaned));
+        String cleanedName = (groupName != null) ? groupName.trim() : "";
+        if (cleanedName.length() > Protocol.MAX_GROUP_NAME_LENGTH) {
+            throw new IllegalArgumentException("Tên nhóm tối đa "
+                    + Protocol.MAX_GROUP_NAME_LENGTH + " ký tự.");
+        }
+        sendLine(Protocol.groupCreateMessage(cleaned, cleanedName));
     }
 
     /**

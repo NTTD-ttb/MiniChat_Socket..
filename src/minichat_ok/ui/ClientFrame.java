@@ -499,8 +499,8 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         clientName = null;
         serverStopping = false;
         updateControls();
-        setStatus("Đang chờ Server chấp nhận...", COLOR_WAIT);
-        appendLog("--- Đang gửi yêu cầu kết nối tới " + host + ":" + port + " ---");
+        setStatus("Đang kết nối...", COLOR_WAIT);
+        appendLog("--- Đang kết nối tới " + host + ":" + port + " ---");
 
         Thread worker = new Thread(() -> {
             ChatClient newClient = new ChatClient(this);
@@ -511,10 +511,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 SwingUtilities.invokeLater(() -> {
                     connecting = false;
                     updateControls();
-                    setStatus("Server từ chối hoặc không phản hồi", COLOR_ERROR);
+                    setStatus("Không thể kết nối tới Server", COLOR_ERROR);
                     appendLog("--- Không vào được phòng chat " + host + ":" + port + ": " + reason + " ---");
                     showError("Không vào được phòng chat " + host + ":" + port + ".\n"
-                            + "Server có thể đã từ chối yêu cầu kết nối hoặc chưa được khởi động.\n"
+                            + "Server có thể chưa được khởi động hoặc đã từ chối kết nối.\n"
                             + "Chi tiết: " + reason);
                 });
                 return;
@@ -994,6 +994,9 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
 
+        JTextField groupNameField = new JTextField(22);
+        groupNameField.setToolTipText("Để trống để dùng tên mặc định");
+
         DefaultListModel<String> model = new DefaultListModel<>();
         for (String user : candidates) {
             model.addElement(user);
@@ -1002,14 +1005,29 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         picker.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         picker.setVisibleRowCount(8);
 
-        JPanel panel = new JPanel(new BorderLayout(0, 6));
-        panel.add(new JLabel("Chọn ít nhất " + needed + " client (bạn tự động là thành viên):"),
+        JPanel namePanel = new JPanel(new BorderLayout(0, 4));
+        namePanel.add(new JLabel("Tên nhóm (tối đa " + Protocol.MAX_GROUP_NAME_LENGTH
+                + " ký tự, để trống dùng tên mặc định):"), BorderLayout.NORTH);
+        namePanel.add(groupNameField, BorderLayout.CENTER);
+
+        JPanel membersPanel = new JPanel(new BorderLayout(0, 4));
+        membersPanel.add(new JLabel("Chọn ít nhất " + needed + " client (bạn tự động là thành viên):"),
                 BorderLayout.NORTH);
-        panel.add(new JScrollPane(picker), BorderLayout.CENTER);
+        membersPanel.add(new JScrollPane(picker), BorderLayout.CENTER);
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.add(namePanel, BorderLayout.NORTH);
+        panel.add(membersPanel, BorderLayout.CENTER);
 
         int choice = JOptionPane.showConfirmDialog(this, panel, "Tạo nhóm",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        String groupName = groupNameField.getText().trim();
+        if (groupName.length() > Protocol.MAX_GROUP_NAME_LENGTH) {
+            showError("Tên nhóm tối đa " + Protocol.MAX_GROUP_NAME_LENGTH + " ký tự.");
             return;
         }
 
@@ -1020,7 +1038,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         try {
-            current.createGroup(selected);
+            current.createGroup(selected, groupName);
         } catch (IOException | RuntimeException e) {
             String reason = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
             showError("Không tạo được nhóm: " + reason);
@@ -1186,6 +1204,12 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         Set<String> members = groupMembers.getOrDefault(groupId, Set.of());
+        if (members.size() <= Protocol.MIN_GROUP_MEMBERS) {
+            showError("Không thể xóa thành viên khi nhóm " + groupId + " chỉ còn "
+                    + members.size() + " thành viên (tối thiểu "
+                    + Protocol.MIN_GROUP_MEMBERS + " thành viên).");
+            return;
+        }
         List<String> candidates = new ArrayList<>();
         for (String member : members) {
             if (!member.equals(clientName)) {

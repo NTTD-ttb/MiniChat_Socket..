@@ -15,8 +15,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
@@ -36,15 +34,17 @@ import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.WindowConstants;
 
+import minichat_ok.common.Protocol;
 import minichat_ok.server.ChatServer;
 
 /**
  * Giao diện Swing của phía Server.
  *
- * <p>Cho phép nhập cổng, khởi động/dừng server và theo dõi nhật ký kết nối. Khung bên
- * phải có ba tab: <b>Chờ duyệt</b> (yêu cầu kết nối), <b>Người dùng</b> (client đã được
- * duyệt, có thể ngắt kết nối) và <b>Nhóm</b> (xem thành viên, thêm/xóa thành viên, đổi
- * tên hoặc xóa nhóm). Mọi cập nhật giao diện từ luồng nền đều được chuyển về EDT.</p>
+ * <p>Cho phép nhập cổng, khởi động/dừng server và theo dõi nhật ký kết nối. Khi client
+ * gửi yêu cầu kết nối, server tự động chấp nhận và đưa ngay vào danh sách. Khung bên
+ * phải có hai tab: <b>Người dùng</b> (client đang kết nối, có thể ngắt kết nối) và
+ * <b>Nhóm</b> (xem thành viên, thêm/xóa thành viên, đổi tên hoặc xóa nhóm). Mọi cập nhật
+ * giao diện từ luồng nền đều được chuyển về EDT.</p>
  */
 @SuppressWarnings("this-escape")
 public class ServerFrame extends JFrame {
@@ -61,15 +61,10 @@ public class ServerFrame extends JFrame {
     private final JLabel statusLabel = new JLabel("Chưa khởi động");
     private final JTextArea logArea = new JTextArea();
 
-    /** Danh sách yêu cầu kết nối đang chờ duyệt (mỗi yêu cầu một hàng có nút). */
-    private final JPanel joinListPanel = new JPanel();
-    private final JScrollPane joinScrollPane = new JScrollPane(joinListPanel);
-    private final JLabel joinCountLabel = new JLabel("Đang chờ duyệt: 0");
-
-    /** Khung bên phải: chờ duyệt, quản lý người dùng và quản lý nhóm. */
+    /** Khung bên phải: quản lý người dùng và quản lý nhóm. */
     private final JTabbedPane sideTabs = new JTabbedPane();
 
-    /** Tab "Người dùng": client đã được duyệt và nút ngắt kết nối. */
+    /** Tab "Người dùng": client đang kết nối và nút ngắt kết nối. */
     private final DefaultListModel<ChatServer.ClientInfo> clientModel = new DefaultListModel<>();
     private final JList<ChatServer.ClientInfo> clientList = new JList<>(clientModel);
     private final JLabel clientCountLabel = new JLabel("Đang kết nối: 0");
@@ -122,17 +117,6 @@ public class ServerFrame extends JFrame {
         scrollPane.setBorder(BorderFactory.createTitledBorder("Nhật ký kết nối"));
         add(scrollPane, BorderLayout.CENTER);
 
-        joinListPanel.setLayout(new BoxLayout(joinListPanel, BoxLayout.Y_AXIS));
-        joinListPanel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        joinScrollPane.setBorder(BorderFactory.createTitledBorder("Yêu cầu kết nối"));
-        joinScrollPane.setPreferredSize(new Dimension(300, 0));
-        joinCountLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 2, 6));
-
-        JPanel joinPanel = new JPanel(new BorderLayout());
-        joinPanel.add(joinScrollPane, BorderLayout.CENTER);
-        joinPanel.add(joinCountLabel, BorderLayout.SOUTH);
-
-        sideTabs.addTab("Chờ duyệt", joinPanel);
         sideTabs.addTab("Người dùng", buildUsersPanel());
         sideTabs.addTab("Nhóm", buildGroupsPanel());
         sideTabs.setPreferredSize(new Dimension(430, 0));
@@ -154,7 +138,6 @@ public class ServerFrame extends JFrame {
             }
         });
 
-        refreshJoinRequests(List.of());
         resetAdminViews();
 
         stopButton.setEnabled(false);
@@ -192,8 +175,7 @@ public class ServerFrame extends JFrame {
         ChatServer newServer = new ChatServer(this::appendLog);
         newServer.setClientCountListener(count -> refreshStatus());
         newServer.setGroupCountListener(count -> refreshStatus());
-        newServer.setAutoApproveJoins(false);
-        newServer.setJoinRequestListener(this::refreshJoinRequests);
+        newServer.setAutoApproveJoins(true);
         newServer.setClientListListener(this::refreshClients);
         newServer.setGroupListListener(this::refreshGroups);
         try {
@@ -225,108 +207,12 @@ public class ServerFrame extends JFrame {
                 return;
             }
             setStatus("Đang chạy - cổng " + current.getPort() + " - " + current.getClientCount()
-                    + " client - " + current.getGroupCount() + " nhóm - "
-                    + current.getPendingJoinCount() + " chờ duyệt", COLOR_RUNNING);
+                    + " client - " + current.getGroupCount() + " nhóm", COLOR_RUNNING);
         });
     }
 
     /**
-     * Cập nhật danh sách yêu cầu kết nối đang chờ duyệt.
-     *
-     * <p>{@link ChatServer} gọi phương thức này từ luồng xử lý client nên mọi thay
-     * đổi giao diện đều được chuyển về EDT.</p>
-     *
-     * @param requests danh sách yêu cầu hiện tại (chỉ đọc)
-     */
-    private void refreshJoinRequests(List<ChatServer.JoinRequest> requests) {
-        if (!SwingUtilities.isEventDispatchThread()) {
-            List<ChatServer.JoinRequest> snapshot = List.copyOf(requests);
-            SwingUtilities.invokeLater(() -> rebuildJoinList(snapshot));
-            return;
-        }
-        rebuildJoinList(requests);
-    }
-
-    private void rebuildJoinList(List<ChatServer.JoinRequest> requests) {
-        joinListPanel.removeAll();
-        if (requests.isEmpty()) {
-            JLabel emptyLabel = new JLabel("Chưa có yêu cầu kết nối nào.");
-            emptyLabel.setForeground(new Color(110, 110, 110));
-            emptyLabel.setBorder(BorderFactory.createEmptyBorder(8, 4, 8, 4));
-            joinListPanel.add(emptyLabel);
-        } else {
-            for (ChatServer.JoinRequest request : requests) {
-                joinListPanel.add(createJoinRow(request));
-                joinListPanel.add(Box.createVerticalStrut(6));
-            }
-        }
-        joinListPanel.add(Box.createVerticalGlue());
-
-        joinCountLabel.setText("Đang chờ duyệt: " + requests.size());
-        joinListPanel.revalidate();
-        joinListPanel.repaint();
-        refreshStatus();
-    }
-
-    /**
-     * Tạo một hàng trong danh sách chờ duyệt: tên client, địa chỉ và hai nút.
-     */
-    private JPanel createJoinRow(ChatServer.JoinRequest request) {
-        JLabel nameLabel = new JLabel(request.getClientName());
-        nameLabel.setFont(nameLabel.getFont().deriveFont(
-                Font.BOLD, nameLabel.getFont().getSize2D() + 1f));
-        JLabel addressLabel = new JLabel(request.getClientAddress());
-        addressLabel.setForeground(new Color(90, 90, 90));
-
-        JPanel infoPanel = new JPanel();
-        infoPanel.setOpaque(false);
-        infoPanel.setLayout(new BoxLayout(infoPanel, BoxLayout.Y_AXIS));
-        infoPanel.add(nameLabel);
-        infoPanel.add(addressLabel);
-
-        JButton approveButton = new JButton("Duyệt");
-        JButton blockButton = new JButton("Chặn");
-        approveButton.setToolTipText("Cho " + request.getClientName() + " vào phòng chat");
-        blockButton.setToolTipText("Chặn " + request.getClientName() + " kết nối");
-        approveButton.addActionListener(e -> decideJoin(request, true, approveButton, blockButton));
-        blockButton.addActionListener(e -> decideJoin(request, false, approveButton, blockButton));
-
-        JPanel buttonPanel = new JPanel(new GridLayout(1, 2, 6, 0));
-        buttonPanel.setOpaque(false);
-        buttonPanel.add(approveButton);
-        buttonPanel.add(blockButton);
-
-        JPanel row = new JPanel(new BorderLayout(4, 6));
-        row.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(205, 205, 205)),
-                BorderFactory.createEmptyBorder(6, 8, 6, 8)));
-        row.setBackground(new Color(250, 250, 250));
-        row.setAlignmentX(LEFT_ALIGNMENT);
-        row.add(infoPanel, BorderLayout.CENTER);
-        row.add(buttonPanel, BorderLayout.SOUTH);
-        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-        return row;
-    }
-
-    /**
-     * Ghi nhận quyết định của người quản trị cho một yêu cầu kết nối.
-     */
-    private void decideJoin(ChatServer.JoinRequest request, boolean approved,
-            JButton approveButton, JButton blockButton) {
-        approveButton.setEnabled(false);
-        blockButton.setEnabled(false);
-
-        ChatServer current = server;
-        boolean changed = current != null
-                && (approved ? current.approveJoin(request) : current.denyJoin(request));
-        if (!changed) {
-            appendLog("Yêu cầu kết nối của " + request.getClientName()
-                    + " không còn chờ duyệt (có thể đã hết thời gian chờ).");
-        }
-    }
-
-    /**
-     * Tạo tab "Người dùng": danh sách client đã được duyệt và nút ngắt kết nối.
+     * Tạo tab "Người dùng": danh sách client đang kết nối và nút ngắt kết nối.
      */
     private JPanel buildUsersPanel() {
         clientList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -567,6 +453,12 @@ public class ServerFrame extends JFrame {
         if (current == null || group == null || member == null) {
             return;
         }
+        if (group.getMemberCount() <= Protocol.MIN_GROUP_MEMBERS) {
+            showError("Không thể xóa thành viên khi nhóm " + group.getId() + " chỉ còn "
+                    + group.getMemberCount() + " thành viên (tối thiểu "
+                    + Protocol.MIN_GROUP_MEMBERS + " thành viên).");
+            return;
+        }
         int answer = JOptionPane.showConfirmDialog(this,
                 "Xóa " + member + " khỏi nhóm " + group.getId() + "?",
                 "Xóa thành viên", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
@@ -627,7 +519,6 @@ public class ServerFrame extends JFrame {
             server.stop();
             server = null;
         }
-        refreshJoinRequests(List.of());
         resetAdminViews();
         portField.setEnabled(true);
         startButton.setEnabled(true);

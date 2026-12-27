@@ -675,15 +675,33 @@ public class ChatServer {
     }
 
     /**
-     * Tạo nhóm mới với người tạo và danh sách thành viên được mời.
-     *
-     * <p>Chỉ kiểm tra số thành viên tối thiểu ({@link Protocol#MIN_GROUP_MEMBERS})
-     * tại đây. Sau khi tạo, nhóm vẫn hoạt động khi số thành viên giảm xuống 1-2.</p>
+     * Tạo nhóm mới với người tạo và danh sách thành viên được mời (tên mặc định).
      *
      * @param creatorName tên người tạo nhóm
      * @param invited     tên các thành viên được mời (không cần gồm người tạo)
      */
     void createGroup(String creatorName, List<String> invited) {
+        createGroup(creatorName, invited, null);
+    }
+
+    /**
+     * Tạo nhóm mới với người tạo, danh sách thành viên được mời và tên nhóm tùy chọn.
+     *
+     * <p>Chỉ kiểm tra số thành viên tối thiểu ({@link Protocol#MIN_GROUP_MEMBERS})
+     * tại đây. Sau khi tạo, nhóm vẫn hoạt động khi số thành viên giảm xuống 1-2.</p>
+     *
+     * @param creatorName   tên người tạo nhóm
+     * @param invited       tên các thành viên được mời (không cần gồm người tạo)
+     * @param requestedName tên nhóm do người tạo nhập (có thể {@code null}/rỗng để
+     *                      Server đặt tên mặc định)
+     */
+    void createGroup(String creatorName, List<String> invited, String requestedName) {
+        String customName = (requestedName != null) ? requestedName.trim() : "";
+        if (customName.length() > Group.MAX_NAME_LENGTH) {
+            sendError(creatorName, Protocol.ERROR_BAD_REQUEST,
+                    "Tên nhóm tối đa " + Group.MAX_NAME_LENGTH + " ký tự.");
+            return;
+        }
         List<String> memberNames = new ArrayList<>();
         memberNames.add(creatorName);
         if (invited != null) {
@@ -727,14 +745,15 @@ public class ChatServer {
             }
 
             String groupId = "G" + groupCounter.incrementAndGet();
-            Group group = new Group(groupId, creatorName, "Nhóm của " + creatorName, memberNames);
+            String groupName = customName.isEmpty() ? ("Nhóm của " + creatorName) : customName;
+            Group group = new Group(groupId, creatorName, groupName, memberNames);
             groups.put(groupId, group);
 
             String line = Protocol.groupInfoMessage(groupId, memberNames);
             for (String name : memberNames) {
                 sendLineTo(name, line);
             }
-            log("Tạo nhóm " + groupId + " (trưởng nhóm " + creatorName + "): "
+            log("Tạo nhóm " + groupId + " (" + groupName + ", trưởng nhóm " + creatorName + "): "
                     + String.join(", ", memberNames));
         }
         broadcastGroupList();
@@ -939,6 +958,13 @@ public class ChatServer {
             if (!group.contains(member)) {
                 sendError(ownerName, Protocol.ERROR_NOT_MEMBER,
                         member + " không phải thành viên nhóm " + labelOf(group) + ".");
+                return;
+            }
+            if (group.size() <= Protocol.MIN_GROUP_MEMBERS) {
+                sendError(ownerName, Protocol.ERROR_GROUP_TOO_SMALL,
+                        "Không thể xóa thành viên khi nhóm " + labelOf(group)
+                                + " chỉ còn " + group.size() + " thành viên (tối thiểu "
+                                + Protocol.MIN_GROUP_MEMBERS + " thành viên).");
                 return;
             }
             removeMemberAndNotify(group, member, "bị trưởng nhóm " + ownerName + " xóa khỏi nhóm");
@@ -1580,6 +1606,11 @@ public class ChatServer {
         }
 
         synchronized (broadcastLock) {
+            if (group.size() <= Protocol.MIN_GROUP_MEMBERS) {
+                return "Không thể xóa thành viên khi nhóm " + id + " chỉ còn "
+                        + group.size() + " thành viên (tối thiểu "
+                        + Protocol.MIN_GROUP_MEMBERS + " thành viên).";
+            }
             removeMemberAndNotify(group, member, "bị quản trị viên xóa khỏi nhóm");
             sendLineTo(member, Protocol.groupDeletedMessage(id,
                     "Bạn đã bị quản trị viên xóa khỏi nhóm " + id + "."));
