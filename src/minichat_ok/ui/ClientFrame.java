@@ -25,6 +25,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
@@ -62,12 +63,15 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private static final Color COLOR_WAIT = new Color(180, 120, 0);
     private static final Color COLOR_IDLE = Color.DARK_GRAY;
 
-    // --- Kết nối / trạng thái ---
+    // --- Kết nối / đăng nhập / trạng thái ---
     private final JTextField hostField = new JTextField(DEFAULT_HOST, 12);
     private final JTextField portField = new JTextField(String.valueOf(DEFAULT_PORT), 6);
-    private final JButton connectButton = new JButton("Kết nối");
-    private final JButton disconnectButton = new JButton("Ngắt kết nối");
-    private final JLabel statusLabel = new JLabel("Chưa kết nối");
+    private final JTextField usernameField = new JTextField(12);
+    private final JPasswordField passwordField = new JPasswordField(12);
+    private final JButton loginButton = new JButton("Đăng nhập");
+    private final JButton registerButton = new JButton("Đăng ký");
+    private final JButton logoutButton = new JButton("Đăng xuất");
+    private final JLabel statusLabel = new JLabel("Chưa đăng nhập");
     private final JTabbedPane tabs = new JTabbedPane();
 
     // --- Tab phòng chung ---
@@ -109,6 +113,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private final JButton renameGroupButton = new JButton("Đổi tên");
     private final JButton deleteGroupButton = new JButton("Xóa nhóm");
     private final transient Map<String, Set<String>> groupMembers = new LinkedHashMap<>();
+    private final transient Set<String> announcedGroups = new LinkedHashSet<>();
     private final transient Map<String, List<String>> groupHistory = new LinkedHashMap<>();
     private final transient Map<String, Integer> groupUnread = new LinkedHashMap<>();
     /** Ảnh chụp mới nhất của toàn bộ nhóm (server gửi qua {@code GALL}/{@code GALL_END}). */
@@ -184,16 +189,18 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private static final class JoinRequestItem {
 
         private final String groupId;
+        private final String groupLabel;
         private final String clientName;
 
-        JoinRequestItem(String groupId, String clientName) {
+        JoinRequestItem(String groupId, String groupLabel, String clientName) {
             this.groupId = groupId;
+            this.groupLabel = groupLabel;
             this.clientName = clientName;
         }
 
         @Override
         public String toString() {
-            return clientName + " xin vào " + groupId;
+            return clientName + " xin vào " + groupLabel;
         }
     }
 
@@ -204,23 +211,28 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         setContentPane(root);
 
-        JPanel connectionPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
-        connectionPanel.setBorder(BorderFactory.createTitledBorder("Kết nối"));
-        connectionPanel.add(new JLabel("IP:"));
-        connectionPanel.add(hostField);
-        connectionPanel.add(new JLabel("Cổng:"));
-        connectionPanel.add(portField);
-        connectionPanel.add(connectButton);
-        connectionPanel.add(disconnectButton);
-
-        JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        statusPanel.add(new JLabel("Trạng thái:"));
+        JPanel serverPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        serverPanel.add(new JLabel("IP:"));
+        serverPanel.add(hostField);
+        serverPanel.add(new JLabel("Cổng:"));
+        serverPanel.add(portField);
+        serverPanel.add(new JLabel("   Trạng thái:"));
         statusLabel.setForeground(COLOR_IDLE);
-        statusPanel.add(statusLabel);
+        serverPanel.add(statusLabel);
 
-        JPanel topPanel = new JPanel(new BorderLayout());
-        topPanel.add(connectionPanel, BorderLayout.NORTH);
-        topPanel.add(statusPanel, BorderLayout.SOUTH);
+        JPanel accountPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        accountPanel.add(new JLabel("Tài khoản:"));
+        accountPanel.add(usernameField);
+        accountPanel.add(new JLabel("Mật khẩu:"));
+        accountPanel.add(passwordField);
+        accountPanel.add(loginButton);
+        accountPanel.add(registerButton);
+        accountPanel.add(logoutButton);
+
+        JPanel topPanel = new JPanel(new GridLayout(2, 1, 0, 2));
+        topPanel.setBorder(BorderFactory.createTitledBorder("Kết nối & Tài khoản"));
+        topPanel.add(serverPanel);
+        topPanel.add(accountPanel);
         root.add(topPanel, BorderLayout.NORTH);
 
         tabs.addTab("Phòng chung", buildLobbyPanel());
@@ -232,8 +244,11 @@ public class ClientFrame extends JFrame implements ChatClientListener {
 
         getRootPane().setDefaultButton(sendButton);
 
-        connectButton.addActionListener(e -> connectToServer());
-        disconnectButton.addActionListener(e -> disconnectFromServer());
+        loginButton.addActionListener(e -> loginToServer());
+        registerButton.addActionListener(e -> openRegisterDialog());
+        logoutButton.addActionListener(e -> disconnectFromServer());
+        usernameField.addActionListener(e -> passwordField.requestFocusInWindow());
+        passwordField.addActionListener(e -> loginToServer());
         sendButton.addActionListener(e -> sendMessage());
         inputField.addActionListener(e -> sendMessage());
 
@@ -244,7 +259,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             }
         });
 
-        appendLog("Nhập IP và cổng của Server rồi bấm Kết nối.");
+        appendLog("Nhập IP, cổng, tài khoản và mật khẩu rồi bấm Đăng nhập (hoặc bấm Đăng ký).");
         updateControls();
 
         setPreferredSize(new Dimension(980, 620));
@@ -470,13 +485,15 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return header;
     }
 
-    private void connectToServer() {
+    private void loginToServer() {
         if (connecting || (client != null && client.isConnected())) {
             return;
         }
 
         String host = hostField.getText().trim();
         String portText = portField.getText().trim();
+        String username = usernameField.getText().trim();
+        String password = new String(passwordField.getPassword());
 
         if (host.isEmpty()) {
             showError("Địa chỉ IP không được để trống.");
@@ -494,28 +511,36 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             showError("Cổng phải nằm trong khoảng 1..65535.");
             return;
         }
+        if (username.isEmpty()) {
+            showError("Tên đăng nhập không được để trống.");
+            usernameField.requestFocusInWindow();
+            return;
+        }
+        if (password.isEmpty()) {
+            showError("Mật khẩu không được để trống.");
+            passwordField.requestFocusInWindow();
+            return;
+        }
 
         connecting = true;
         clientName = null;
         serverStopping = false;
         updateControls();
-        setStatus("Đang kết nối...", COLOR_WAIT);
-        appendLog("--- Đang kết nối tới " + host + ":" + port + " ---");
+        setStatus("Đang đăng nhập...", COLOR_WAIT);
+        appendLog("--- Đang đăng nhập tài khoản \"" + username + "\" tới " + host + ":" + port + " ---");
 
         Thread worker = new Thread(() -> {
             ChatClient newClient = new ChatClient(this);
             try {
-                newClient.connect(host, port);
+                newClient.login(host, port, username, password);
             } catch (IOException | RuntimeException e) {
                 String reason = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
                 SwingUtilities.invokeLater(() -> {
                     connecting = false;
                     updateControls();
-                    setStatus("Không thể kết nối tới Server", COLOR_ERROR);
-                    appendLog("--- Không vào được phòng chat " + host + ":" + port + ": " + reason + " ---");
-                    showError("Không vào được phòng chat " + host + ":" + port + ".\n"
-                            + "Server có thể chưa được khởi động hoặc đã từ chối kết nối.\n"
-                            + "Chi tiết: " + reason);
+                    setStatus("Đăng nhập thất bại", COLOR_ERROR);
+                    appendLog("--- Đăng nhập thất bại: " + reason + " ---");
+                    showError("Không thể đăng nhập tới " + host + ":" + port + ".\nChi tiết: " + reason);
                 });
                 return;
             }
@@ -525,10 +550,107 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 connecting = false;
                 updateControls();
                 applyConnectedStatus();
-                appendLog("--- Đã kết nối tới server " + host + ":" + port + " ---");
+                appendLog("--- Đã đăng nhập thành công tại " + host + ":" + port + " ---");
                 inputField.requestFocusInWindow();
             });
-        }, "client-connect");
+        }, "client-login");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void openRegisterDialog() {
+        if (connecting || (client != null && client.isConnected())) {
+            return;
+        }
+
+        String host = hostField.getText().trim();
+        String portText = portField.getText().trim();
+        if (host.isEmpty()) {
+            showError("Địa chỉ IP không được để trống.");
+            return;
+        }
+        int port;
+        try {
+            port = Integer.parseInt(portText);
+        } catch (NumberFormatException e) {
+            showError("Cổng phải là số nguyên trong khoảng 1..65535.");
+            return;
+        }
+        if (port < 1 || port > 65535) {
+            showError("Cổng phải nằm trong khoảng 1..65535.");
+            return;
+        }
+
+        JTextField regUserField = new JTextField(usernameField.getText().trim(), 18);
+        JPasswordField regPassField = new JPasswordField(18);
+        JPasswordField regConfirmField = new JPasswordField(18);
+
+        JPanel form = new JPanel(new GridLayout(3, 2, 8, 6));
+        form.add(new JLabel("Tên đăng nhập (" + Protocol.MIN_USERNAME_LENGTH + "-"
+                + Protocol.MAX_USERNAME_LENGTH + " ký tự):"));
+        form.add(regUserField);
+        form.add(new JLabel("Mật khẩu (" + Protocol.MIN_PASSWORD_LENGTH + "-"
+                + Protocol.MAX_PASSWORD_LENGTH + " ký tự):"));
+        form.add(regPassField);
+        form.add(new JLabel("Nhập lại mật khẩu:"));
+        form.add(regConfirmField);
+
+        int choice = JOptionPane.showConfirmDialog(this, form, "Đăng ký tài khoản mới",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        String regUser = regUserField.getText().trim();
+        String regPass = new String(regPassField.getPassword());
+        String regConfirm = new String(regConfirmField.getPassword());
+
+        if (regUser.isEmpty()) {
+            showError("Tên đăng nhập không được để trống.");
+            return;
+        }
+        if (regPass.isEmpty()) {
+            showError("Mật khẩu không được để trống.");
+            return;
+        }
+        if (!regPass.equals(regConfirm)) {
+            showError("Mật khẩu nhập lại không khớp.");
+            return;
+        }
+
+        connecting = true;
+        updateControls();
+        setStatus("Đang đăng ký...", COLOR_WAIT);
+
+        Thread worker = new Thread(() -> {
+            String message;
+            try {
+                message = ChatClient.register(host, port, regUser, regPass);
+            } catch (IOException | RuntimeException e) {
+                String reason = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
+                SwingUtilities.invokeLater(() -> {
+                    connecting = false;
+                    updateControls();
+                    setStatus("Đăng ký thất bại", COLOR_ERROR);
+                    appendLog("--- Đăng ký thất bại: " + reason + " ---");
+                    showError("Đăng ký thất bại.\nChi tiết: " + reason);
+                });
+                return;
+            }
+
+            SwingUtilities.invokeLater(() -> {
+                connecting = false;
+                usernameField.setText(regUser);
+                passwordField.setText("");
+                updateControls();
+                setStatus("Đăng ký thành công, hãy đăng nhập", COLOR_OK);
+                appendLog("--- " + message + " ---");
+                JOptionPane.showMessageDialog(this,
+                        message + "\nBạn có thể nhập mật khẩu và bấm Đăng nhập.",
+                        "Đăng ký thành công", JOptionPane.INFORMATION_MESSAGE);
+                passwordField.requestFocusInWindow();
+            });
+        }, "client-register");
         worker.setDaemon(true);
         worker.start();
     }
@@ -544,8 +666,8 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         resetClientIdentity();
         clearSessionState();
         updateControls();
-        setStatus("Đã ngắt kết nối", COLOR_IDLE);
-        appendLog("--- Đã ngắt kết nối ---");
+        setStatus("Đã đăng xuất", COLOR_IDLE);
+        appendLog("--- Đã đăng xuất ---");
     }
 
     @Override
@@ -640,12 +762,13 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     @Override
     public void onGroupCreated(String groupId, List<String> members) {
         SwingUtilities.invokeLater(() -> {
-            boolean isNew = !groupMembers.containsKey(groupId);
+            boolean isNew = announcedGroups.add(groupId);
             groupMembers.put(groupId, new LinkedHashSet<>(members));
             updateGroupItem(groupId, members.size());
             if (isNew) {
-                String notice = formatLine("[Hệ thống] Bạn đã được thêm vào nhóm " + groupId
-                        + " (" + members.size() + " thành viên): " + String.join(", ", members));
+                String notice = formatLine("[Hệ thống] Bạn đã được thêm vào nhóm "
+                        + groupLabel(groupId) + " (" + members.size() + " thành viên): "
+                        + String.join(", ", members));
                 addHistoryLine(groupHistory, groupId, notice);
             }
             if (currentGroupId == null) {
@@ -682,7 +805,8 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 members.remove(name);
                 updateGroupItem(groupId, members.size());
             }
-            String line = formatLine("[Hệ thống] " + name + " " + reason + " khỏi nhóm " + groupId + ".");
+            String line = formatLine("[Hệ thống] " + name + " " + reason + " khỏi nhóm "
+                    + groupLabel(groupId) + ".");
             addHistoryLine(groupHistory, groupId, line);
             if (groupId.equals(currentGroupId)) {
                 appendToArea(groupArea, line);
@@ -694,12 +818,13 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     @Override
     public void onGroupDeleted(String groupId, String reason) {
         SwingUtilities.invokeLater(() -> {
+            String displayName = groupLabel(groupId);
             boolean wasMember = groupMembers.containsKey(groupId);
             if (wasMember) {
                 removeGroupLocally(groupId);
             }
             String text = (reason == null || reason.isBlank())
-                    ? "Nhóm " + groupId + " đã bị xóa."
+                    ? "Nhóm " + displayName + " đã bị xóa."
                     : reason;
             appendLog("[Hệ thống] " + text);
             updateTabTitles();
@@ -722,12 +847,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             if (requests != null) {
                 pendingJoinRequests.putAll(requests);
             }
-            joinRequestModel.clear();
-            for (Map.Entry<String, List<String>> entry : pendingJoinRequests.entrySet()) {
-                for (String requester : entry.getValue()) {
-                    joinRequestModel.addElement(new JoinRequestItem(entry.getKey(), requester));
-                }
-            }
+            rebuildJoinRequestModel();
             updateJoinRequestsTab();
             updateGroupControls();
         });
@@ -736,11 +856,12 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     @Override
     public void onGroupJoinResult(String groupId, boolean accepted, String message) {
         SwingUtilities.invokeLater(() -> {
+            String displayName = (groupId != null && !groupId.isBlank()) ? groupLabel(groupId) : "";
             String text = (message != null && !message.isBlank())
                     ? message
                     : (accepted
-                            ? "Yêu cầu vào nhóm " + groupId + " đã được duyệt."
-                            : "Yêu cầu vào nhóm " + groupId + " đã bị từ chối.");
+                            ? "Yêu cầu vào nhóm " + displayName + " đã được duyệt."
+                            : "Yêu cầu vào nhóm " + displayName + " đã bị từ chối.");
             String line = formatLine("[Hệ thống] " + text);
             if (groupId != null && !groupId.isBlank()) {
                 addHistoryLine(groupHistory, groupId, line);
@@ -796,20 +917,31 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 removeGroupLocally(groupId);
             }
         }
+        rebuildJoinRequestModel();
         updateGroupHeader();
         updateGroupInputState();
         updateTabTitles();
     }
 
+    private void rebuildJoinRequestModel() {
+        joinRequestModel.clear();
+        for (Map.Entry<String, List<String>> entry : pendingJoinRequests.entrySet()) {
+            String label = groupLabel(entry.getKey());
+            for (String requester : entry.getValue()) {
+                joinRequestModel.addElement(new JoinRequestItem(entry.getKey(), label, requester));
+            }
+        }
+    }
+
     /**
-     * @return nhãn hiển thị của nhóm, ví dụ {@code "Học tập [G1]"} hoặc {@code "G1"}
+     * @return nhãn hiển thị của nhóm (tên nhóm, chỉ rơi về mã nhóm nếu chưa có tên)
      */
     private static String labelOf(GroupSummary summary) {
         String name = summary.getName();
-        if (name == null || name.isBlank() || name.equals(summary.getId())) {
+        if (name == null || name.isBlank()) {
             return summary.getId();
         }
-        return name + " [" + summary.getId() + "]";
+        return name;
     }
 
     /**
@@ -1057,7 +1189,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         int choice = JOptionPane.showConfirmDialog(this,
-                "Bạn có chắc muốn rời nhóm " + groupId + "?", "Rời nhóm",
+                "Bạn có chắc muốn rời nhóm " + groupLabel(groupId) + "?", "Rời nhóm",
                 JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
         if (choice != JOptionPane.YES_OPTION) {
             return;
@@ -1087,7 +1219,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         if (groupMembers.containsKey(item.id)) {
-            showError("Bạn đã là thành viên của nhóm " + item.id + ".");
+            showError("Bạn đã là thành viên của nhóm " + groupLabel(item.id) + ".");
             return;
         }
         try {
@@ -1097,7 +1229,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             showError("Không gửi được yêu cầu tham gia nhóm: " + reason);
             return;
         }
-        appendLog("[Hệ thống] Đã gửi yêu cầu tham gia nhóm " + item.id
+        appendLog("[Hệ thống] Đã gửi yêu cầu tham gia nhóm " + groupLabel(item.id)
                 + ". Vui lòng chờ trưởng nhóm duyệt.");
         updateGroupControls();
     }
@@ -1143,7 +1275,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         if (!canManageCurrentGroup()) {
-            showError("Chỉ trưởng nhóm của " + groupId + " mới được thêm thành viên.");
+            showError("Chỉ trưởng nhóm của " + groupLabel(groupId) + " mới được thêm thành viên.");
             return;
         }
         Set<String> members = groupMembers.getOrDefault(groupId, Set.of());
@@ -1166,7 +1298,8 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         picker.setVisibleRowCount(8);
 
         JPanel panel = new JPanel(new BorderLayout(0, 6));
-        panel.add(new JLabel("Chọn client cần thêm vào nhóm " + groupId + ":"), BorderLayout.NORTH);
+        panel.add(new JLabel("Chọn client cần thêm vào nhóm " + groupLabel(groupId) + ":"),
+                BorderLayout.NORTH);
         panel.add(new JScrollPane(picker), BorderLayout.CENTER);
 
         int choice = JOptionPane.showConfirmDialog(this, panel, "Thêm thành viên",
@@ -1199,13 +1332,14 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             showError("Hãy chọn một nhóm trước.");
             return;
         }
+        String groupLabel = groupLabel(groupId);
         if (!canManageCurrentGroup()) {
-            showError("Chỉ trưởng nhóm của " + groupId + " mới được xóa thành viên.");
+            showError("Chỉ trưởng nhóm của " + groupLabel + " mới được xóa thành viên.");
             return;
         }
         Set<String> members = groupMembers.getOrDefault(groupId, Set.of());
         if (members.size() <= Protocol.MIN_GROUP_MEMBERS) {
-            showError("Không thể xóa thành viên khi nhóm " + groupId + " chỉ còn "
+            showError("Không thể xóa thành viên khi nhóm " + groupLabel + " chỉ còn "
                     + members.size() + " thành viên (tối thiểu "
                     + Protocol.MIN_GROUP_MEMBERS + " thành viên).");
             return;
@@ -1217,18 +1351,18 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             }
         }
         if (candidates.isEmpty()) {
-            showError("Nhóm " + groupId + " không còn thành viên nào khác để xóa.");
+            showError("Nhóm " + groupLabel + " không còn thành viên nào khác để xóa.");
             return;
         }
         String member = (String) JOptionPane.showInputDialog(this,
-                "Chọn thành viên cần xóa khỏi nhóm " + groupId + ":",
+                "Chọn thành viên cần xóa khỏi nhóm " + groupLabel + ":",
                 "Xóa thành viên", JOptionPane.QUESTION_MESSAGE, null,
                 candidates.toArray(), candidates.get(0));
         if (member == null) {
             return;
         }
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Xóa " + member + " khỏi nhóm " + groupId + "?", "Xác nhận xóa thành viên",
+                "Xóa " + member + " khỏi nhóm " + groupLabel + "?", "Xác nhận xóa thành viên",
                 JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
         if (confirm != JOptionPane.YES_OPTION) {
             return;
@@ -1256,14 +1390,14 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         if (!canManageCurrentGroup()) {
-            showError("Chỉ trưởng nhóm của " + groupId + " mới được đổi tên nhóm.");
+            showError("Chỉ trưởng nhóm của " + groupLabel(groupId) + " mới được đổi tên nhóm.");
             return;
         }
         GroupSummary summary = allGroups.get(groupId);
         String currentName = (summary != null && summary.getName() != null
                 && !summary.getName().isBlank()) ? summary.getName() : groupId;
         String input = JOptionPane.showInputDialog(this,
-                "Nhập tên mới cho nhóm " + groupId + " (tối đa "
+                "Nhập tên mới cho nhóm " + currentName + " (tối đa "
                         + Protocol.MAX_GROUP_NAME_LENGTH + " ký tự):", currentName);
         if (input == null) {
             return;
@@ -1300,11 +1434,11 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
         if (!canManageCurrentGroup()) {
-            showError("Chỉ trưởng nhóm của " + groupId + " mới được xóa nhóm.");
+            showError("Chỉ trưởng nhóm của " + groupLabel(groupId) + " mới được xóa nhóm.");
             return;
         }
         int choice = JOptionPane.showConfirmDialog(this,
-                "Xóa hẳn nhóm " + groupId + "? Mọi thành viên sẽ bị mời ra khỏi nhóm.",
+                "Xóa hẳn nhóm " + groupLabel(groupId) + "? Mọi thành viên sẽ bị mời ra khỏi nhóm.",
                 "Xóa nhóm", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice != JOptionPane.YES_OPTION) {
             return;
@@ -1377,6 +1511,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     }
 
     private void removeGroupLocally(String groupId) {
+        announcedGroups.remove(groupId);
         groupMembers.remove(groupId);
         groupHistory.remove(groupId);
         groupUnread.remove(groupId);
@@ -1492,8 +1627,11 @@ public class ClientFrame extends JFrame implements ChatClientListener {
 
         hostField.setEnabled(editable);
         portField.setEnabled(editable);
-        connectButton.setEnabled(editable);
-        disconnectButton.setEnabled(connected && !connecting);
+        usernameField.setEnabled(editable);
+        passwordField.setEnabled(editable);
+        loginButton.setEnabled(editable);
+        registerButton.setEnabled(editable);
+        logoutButton.setEnabled(connected && !connecting);
         inputField.setEnabled(connected);
         sendButton.setEnabled(connected);
         createGroupButton.setEnabled(connected);
@@ -1514,6 +1652,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         privateHeader.setText("Chọn một client ở danh sách bên trái");
 
         groupMembers.clear();
+        announcedGroups.clear();
         groupHistory.clear();
         groupUnread.clear();
         groupModel.clear();
@@ -1592,8 +1731,8 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         if (current == null || !current.isConnected()) {
             return;
         }
-        String name = (clientName != null) ? " (" + clientName + ")" : "";
-        setStatus("Đã kết nối - " + current.getHost() + ":" + current.getPort() + name, COLOR_OK);
+        String name = (clientName != null) ? clientName + " @ " : "";
+        setStatus("Đã đăng nhập - " + name + current.getHost() + ":" + current.getPort(), COLOR_OK);
     }
 
     /**

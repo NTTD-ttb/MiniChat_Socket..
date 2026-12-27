@@ -426,13 +426,13 @@ public class ServerFrame extends JFrame {
         }
         if (candidates.isEmpty()) {
             JOptionPane.showMessageDialog(this,
-                    "Không còn client nào đang kết nối mà chưa thuộc nhóm " + group.getId() + ".",
+                    "Không còn client nào đang kết nối mà chưa thuộc nhóm " + group.getName() + ".",
                     "Thêm thành viên", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
 
         Object choice = JOptionPane.showInputDialog(this,
-                "Chọn client để thêm vào nhóm " + group.getId() + ":", "Thêm thành viên",
+                "Chọn client để thêm vào nhóm " + group.getName() + ":", "Thêm thành viên",
                 JOptionPane.QUESTION_MESSAGE, null, candidates.toArray(), candidates.get(0));
         if (choice == null) {
             return;
@@ -454,13 +454,13 @@ public class ServerFrame extends JFrame {
             return;
         }
         if (group.getMemberCount() <= Protocol.MIN_GROUP_MEMBERS) {
-            showError("Không thể xóa thành viên khi nhóm " + group.getId() + " chỉ còn "
+            showError("Không thể xóa thành viên khi nhóm " + group.getName() + " chỉ còn "
                     + group.getMemberCount() + " thành viên (tối thiểu "
                     + Protocol.MIN_GROUP_MEMBERS + " thành viên).");
             return;
         }
         int answer = JOptionPane.showConfirmDialog(this,
-                "Xóa " + member + " khỏi nhóm " + group.getId() + "?",
+                "Xóa " + member + " khỏi nhóm " + group.getName() + "?",
                 "Xóa thành viên", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (answer != JOptionPane.YES_OPTION) {
             return;
@@ -481,7 +481,7 @@ public class ServerFrame extends JFrame {
             return;
         }
         Object input = JOptionPane.showInputDialog(this,
-                "Tên mới cho nhóm " + group.getId() + ":", "Đổi tên nhóm",
+                "Tên mới cho nhóm " + group.getName() + ":", "Đổi tên nhóm",
                 JOptionPane.QUESTION_MESSAGE, null, null, group.getName());
         if (input == null) {
             return;
@@ -502,7 +502,7 @@ public class ServerFrame extends JFrame {
             return;
         }
         int answer = JOptionPane.showConfirmDialog(this,
-                "Xóa nhóm " + group.getId() + " (" + group.getName() + ")?\n"
+                "Xóa nhóm " + group.getName() + "?\n"
                         + "Các thành viên sẽ được thông báo và nhóm biến mất khỏi danh sách của họ.",
                 "Xóa nhóm", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (answer != JOptionPane.YES_OPTION) {
@@ -593,8 +593,7 @@ public class ServerFrame extends JFrame {
                 boolean isSelected, boolean cellHasFocus) {
             super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
             if (value instanceof ChatServer.GroupInfo info) {
-                setText(info.getId() + "  ·  " + info.getName()
-                        + "  (" + info.getMemberCount() + " thành viên)");
+                setText(info.getName() + "  (" + info.getMemberCount() + " thành viên)");
                 setToolTipText("Người tạo: " + info.getOwner());
             }
             return this;

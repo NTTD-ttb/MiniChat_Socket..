@@ -40,10 +40,10 @@ public class ClientHandler implements Runnable {
     private final ChatServer server;
     private final Consumer<String> logger;
     private final String clientAddress;
-    private final String clientName;
+    private volatile String clientName;
     private final Object writeLock = new Object();
 
-    /** Thời gian tối đa (ms) client được phép chờ để gửi yêu cầu tham gia. */
+    /** Thời gian tối đa (ms) client được phép chờ để gửi yêu cầu đăng nhập/đăng ký. */
     private static final int JOIN_TIMEOUT_MS = 30_000;
 
     private BufferedReader in;
@@ -52,19 +52,17 @@ public class ClientHandler implements Runnable {
     private volatile boolean joined;
 
     /**
-     * @param socket     socket đã được accept
-     * @param server     server quản lý client này
-     * @param logger     nơi nhận nhật ký (có thể null)
-     * @param clientName tên định danh do server cấp, ví dụ {@code "Client-1"}
+     * @param socket socket đã được accept
+     * @param server server quản lý client này
+     * @param logger nơi nhận nhật ký (có thể null)
      */
-    public ClientHandler(Socket socket, ChatServer server, Consumer<String> logger, String clientName) {
+    public ClientHandler(Socket socket, ChatServer server, Consumer<String> logger) {
         this.socket = socket;
         this.server = server;
         this.logger = (logger != null) ? logger : message -> {
             // Không có nơi nhận nhật ký: bỏ qua.
         };
         this.clientAddress = ChatServer.describe(socket);
-        this.clientName = clientName;
     }
 
     @Override
@@ -73,9 +71,7 @@ public class ClientHandler implements Runnable {
             in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
 
-            log("Đã mở luồng dữ liệu cho " + describeSelf());
-
-            // Bước 1: chờ yêu cầu tham gia (JOIN) trong thời hạn cho phép.
+            // Bước 1: chờ yêu cầu đăng ký (REGISTER) hoặc đăng nhập (LOGIN).
             socket.setSoTimeout(JOIN_TIMEOUT_MS);
             String firstLine;
             try {
@@ -83,21 +79,45 @@ public class ClientHandler implements Runnable {
             } catch (SocketTimeoutException e) {
                 firstLine = null;
             }
-            if (firstLine == null || !Protocol.isType(firstLine, Protocol.TYPE_JOIN)) {
-                sendLine(Protocol.joinDenyMessage(
-                        "Bạn phải gửi JOIN để yêu cầu tham gia phòng chat."));
-                log(clientName + " không gửi yêu cầu tham gia hợp lệ, đóng kết nối.");
+            if (firstLine == null) {
+                sendLine(Protocol.joinDenyMessage("Hết thời gian chờ đăng nhập hoặc đăng ký."));
+                log("Đóng kết nối do không nhận được yêu cầu xác thực: " + clientAddress);
                 return;
             }
             socket.setSoTimeout(0);
 
-            // Bước 2: hỏi người quản trị server có chấp nhận không.
+            String firstType = Protocol.typeOf(firstLine);
+            if (Protocol.TYPE_REGISTER.equals(firstType)) {
+                handleRegister(firstLine);
+                return;
+            }
+            if (!Protocol.TYPE_LOGIN.equals(firstType)) {
+                sendLine(Protocol.joinDenyMessage(
+                        "Bạn phải đăng nhập (LOGIN) hoặc đăng ký (REGISTER) trước khi vào phòng chat."));
+                log("Từ chối kết nối chưa xác thực từ " + clientAddress);
+                return;
+            }
+
+            String[] loginParts = Protocol.fields(firstLine, 3);
+            if (loginParts.length < 3) {
+                sendLine(Protocol.joinDenyMessage("Yêu cầu đăng nhập phải có dạng LOGIN|tai-khoan|mat-khau."));
+                return;
+            }
+            String authError = server.authenticateAndReserve(loginParts[1], loginParts[2], this);
+            if (authError != null) {
+                sendLine(Protocol.joinDenyMessage(authError));
+                log("Đăng nhập thất bại cho \"" + loginParts[1].trim() + "\" (" + clientAddress + "): " + authError);
+                return;
+            }
+            Thread.currentThread().setName("client-" + clientName);
+
+            // Bước 2: kiểm tra trạng thái server/duyệt (mặc định tự động chấp nhận).
             if (!server.requestJoin(this)) {
                 sendLine(Protocol.joinDenyMessage("Server đã từ chối yêu cầu kết nối."));
                 return;
             }
 
-            // Bước 3: chỉ khi được chấp nhận mới cấp tên và đăng ký vào phòng.
+            // Bước 3: gửi xác nhận đăng nhập thành công và đăng ký vào phòng.
             if (isClosed() || !sendLine(Protocol.joinOkMessage(clientName))) {
                 return;
             }
@@ -167,11 +187,12 @@ public class ClientHandler implements Runnable {
                     Protocol.TYPE_GROUP_JOIN_RESULT, Protocol.TYPE_GROUP_LIST_ITEM,
                     Protocol.TYPE_GROUP_LIST_END, Protocol.TYPE_GROUP_REQUESTS_ITEM,
                     Protocol.TYPE_GROUP_REQUESTS_END, Protocol.TYPE_ERROR,
-                    Protocol.TYPE_JOIN_OK, Protocol.TYPE_JOIN_DENY ->
+                    Protocol.TYPE_JOIN_OK, Protocol.TYPE_JOIN_DENY,
+                    Protocol.TYPE_REGISTER_OK, Protocol.TYPE_REGISTER_FAIL ->
                     log("Bỏ qua dòng " + type + " không hợp lệ từ " + clientName);
-            case Protocol.TYPE_JOIN -> {
+            case Protocol.TYPE_JOIN, Protocol.TYPE_LOGIN, Protocol.TYPE_REGISTER -> {
                 if (joined) {
-                    log("Bỏ qua yêu cầu JOIN lặp lại từ " + clientName);
+                    log("Bỏ qua yêu cầu " + type + " lặp lại từ " + clientName);
                 }
             }
             default -> {
@@ -185,6 +206,23 @@ public class ClientHandler implements Runnable {
                 }
             }
         }
+    }
+
+    private void handleRegister(String line) {
+        String[] parts = Protocol.fields(line, 3);
+        if (parts.length < 3) {
+            sendLine(Protocol.registerFailMessage("Yêu cầu đăng ký phải có dạng REGISTER|tai-khoan|mat-khau."));
+            return;
+        }
+        String username = parts[1].trim();
+        String error = server.registerAccount(username, parts[2]);
+        if (error != null) {
+            sendLine(Protocol.registerFailMessage(error));
+            log("Đăng ký thất bại cho \"" + username + "\" (" + clientAddress + "): " + error);
+            return;
+        }
+        sendLine(Protocol.registerOkMessage("Đăng ký tài khoản \"" + username + "\" thành công."));
+        log("Đã đăng ký tài khoản mới \"" + username + "\" từ " + clientAddress + ".");
     }
 
     private void handlePublicText(String text) {
@@ -258,7 +296,6 @@ public class ClientHandler implements Runnable {
             sendError(Protocol.ERROR_BAD_REQUEST, "Thiếu mã nhóm.");
             return;
         }
-        log("Nhận yêu cầu tham gia nhóm " + groupId + " từ " + clientName + ".");
         server.requestJoinGroup(clientName, groupId);
     }
 
@@ -417,6 +454,10 @@ public class ClientHandler implements Runnable {
         return clientName;
     }
 
+    void setClientName(String clientName) {
+        this.clientName = clientName;
+    }
+
     public String getClientAddress() {
         return clientAddress;
     }
@@ -429,7 +470,8 @@ public class ClientHandler implements Runnable {
     }
 
     private String describeSelf() {
-        return clientName + " (" + clientAddress + ")";
+        String label = (clientName != null) ? clientName : "Chưa đăng nhập";
+        return label + " (" + clientAddress + ")";
     }
 
     private void log(String message) {

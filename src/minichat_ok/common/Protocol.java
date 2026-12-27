@@ -140,11 +140,29 @@ public final class Protocol {
     /** Loại dòng yêu cầu tham gia phòng chat (Client gửi lên ngay sau khi mở TCP). */
     public static final String TYPE_JOIN = "JOIN";
 
+    /** Loại dòng yêu cầu đăng nhập bằng tài khoản (Client gửi lên ngay sau khi mở TCP). */
+    public static final String TYPE_LOGIN = "LOGIN";
+
+    /** Loại dòng yêu cầu đăng ký tài khoản mới (Client gửi lên). */
+    public static final String TYPE_REGISTER = "REGISTER";
+
+    /** Loại dòng Server báo đăng ký tài khoản thành công. */
+    public static final String TYPE_REGISTER_OK = "REGISTER_OK";
+
+    /** Loại dòng Server báo đăng ký tài khoản thất bại, kèm lý do. */
+    public static final String TYPE_REGISTER_FAIL = "REGISTER_FAIL";
+
     /** Loại dòng Server chấp nhận yêu cầu tham gia, kèm tên định danh được cấp. */
     public static final String TYPE_JOIN_OK = "JOIN_OK";
 
     /** Loại dòng Server từ chối yêu cầu tham gia, kèm lý do. */
     public static final String TYPE_JOIN_DENY = "JOIN_DENY";
+
+    /** Độ dài tối thiểu/tối đa của tên đăng nhập và mật khẩu. */
+    public static final int MIN_USERNAME_LENGTH = 3;
+    public static final int MAX_USERNAME_LENGTH = 20;
+    public static final int MIN_PASSWORD_LENGTH = 3;
+    public static final int MAX_PASSWORD_LENGTH = 40;
 
     /** Số thành viên tối thiểu của một nhóm <b>tại thời điểm tạo</b>. */
     public static final int MIN_GROUP_MEMBERS = 3;
@@ -556,6 +574,48 @@ public final class Protocol {
      */
     public static String joinDenyMessage(String reason) {
         return TYPE_JOIN_DENY + SEPARATOR + sanitize(reason);
+    }
+
+    /**
+     * Tạo dòng yêu cầu đăng nhập (Client gửi lên Server).
+     *
+     * @param username tên đăng nhập
+     * @param password mật khẩu
+     * @return dòng dạng {@code LOGIN|user1|123456}
+     */
+    public static String loginMessage(String username, String password) {
+        return TYPE_LOGIN + SEPARATOR + sanitize(username) + SEPARATOR + sanitize(password);
+    }
+
+    /**
+     * Tạo dòng yêu cầu đăng ký tài khoản mới (Client gửi lên Server).
+     *
+     * @param username tên đăng nhập
+     * @param password mật khẩu
+     * @return dòng dạng {@code REGISTER|user2|123456}
+     */
+    public static String registerMessage(String username, String password) {
+        return TYPE_REGISTER + SEPARATOR + sanitize(username) + SEPARATOR + sanitize(password);
+    }
+
+    /**
+     * Tạo dòng thông báo đăng ký thành công (Server trả về Client).
+     *
+     * @param message nội dung thông báo
+     * @return dòng dạng {@code REGISTER_OK|Đăng ký thành công.}
+     */
+    public static String registerOkMessage(String message) {
+        return TYPE_REGISTER_OK + SEPARATOR + sanitize(message);
+    }
+
+    /**
+     * Tạo dòng thông báo đăng ký thất bại (Server trả về Client).
+     *
+     * @param reason lý do từ chối
+     * @return dòng dạng {@code REGISTER_FAIL|Tên đăng nhập đã tồn tại.}
+     */
+    public static String registerFailMessage(String reason) {
+        return TYPE_REGISTER_FAIL + SEPARATOR + sanitize(reason);
     }
 
     /**

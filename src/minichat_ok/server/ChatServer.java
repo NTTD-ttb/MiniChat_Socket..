@@ -5,6 +5,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -42,10 +43,11 @@ import minichat_ok.common.Protocol;
 public class ChatServer {
 
     private final Consumer<String> logger;
+    private final UserStore userStore;
+    private final Object authLock = new Object();
     private final List<ClientHandler> handlers = new CopyOnWriteArrayList<>();
     private final Map<String, ClientHandler> clientsByName = new ConcurrentHashMap<>();
     private final Map<String, Group> groups = new ConcurrentHashMap<>();
-    private final AtomicInteger clientCounter = new AtomicInteger();
     private final AtomicInteger groupCounter = new AtomicInteger();
 
     /** Các handler đã mở socket nhưng chưa được chấp nhận vào phòng. */
@@ -106,9 +108,24 @@ public class ChatServer {
      * @param logger nơi nhận nhật ký hoạt động (có thể là null, khi đó nhật ký bị bỏ qua)
      */
     public ChatServer(Consumer<String> logger) {
+        this(logger, new UserStore());
+    }
+
+    /**
+     * Tạo server với tệp tài khoản tùy chỉnh (phục vụ kiểm thử hoặc cấu hình riêng).
+     *
+     * @param logger    nơi nhận nhật ký hoạt động (có thể null)
+     * @param usersFile đường dẫn tệp lưu tài khoản
+     */
+    public ChatServer(Consumer<String> logger, Path usersFile) {
+        this(logger, new UserStore(usersFile));
+    }
+
+    private ChatServer(Consumer<String> logger, UserStore userStore) {
         this.logger = (logger != null) ? logger : message -> {
             // Không có nơi nhận nhật ký: bỏ qua.
         };
+        this.userStore = userStore;
     }
 
     /**
@@ -411,7 +428,7 @@ public class ChatServer {
             throw e;
         }
 
-        clientCounter.set(0);
+        userStore.reload();
         groupCounter.set(0);
         groups.clear();
         clientsByName.clear();
@@ -424,7 +441,8 @@ public class ChatServer {
         this.acceptThread = thread;
         thread.start();
 
-        log("Server đã khởi động, đang lắng nghe tại cổng " + port);
+        log("Server đã khởi động, đang lắng nghe tại cổng " + port
+                + " (đã nạp " + userStore.getAccountCount() + " tài khoản từ " + userStore.getFilePath() + ")");
         notifyClientList();
         notifyGroupList();
     }
@@ -500,11 +518,10 @@ public class ChatServer {
             try {
                 Socket clientSocket = socket.accept();
                 String clientAddress = describe(clientSocket);
-                String clientName = "Client-" + clientCounter.incrementAndGet();
-                log("Client " + clientName + " kết nối: " + clientAddress);
+                log("Kết nối mới từ " + clientAddress);
 
-                ClientHandler handler = new ClientHandler(clientSocket, this, logger, clientName);
-                Thread worker = new Thread(handler, "client-" + clientName);
+                ClientHandler handler = new ClientHandler(clientSocket, this, logger);
+                Thread worker = new Thread(handler, "client-" + clientAddress);
                 worker.setDaemon(true);
                 worker.start();
 
@@ -530,6 +547,40 @@ public class ChatServer {
     }
 
     /**
+     * Đăng ký tài khoản mới và lưu vào tệp {@code users.txt}.
+     *
+     * @return {@code null} nếu thành công, ngược lại là thông điệp lỗi tiếng Việt
+     */
+    String registerAccount(String username, String password) {
+        return userStore.register(username, password);
+    }
+
+    /**
+     * Xác thực đăng nhập và giữ chỗ tên đăng nhập để tránh 2 client dùng trùng
+     * một tài khoản cùng lúc.
+     *
+     * @return {@code null} nếu hợp lệ, ngược lại là thông điệp lỗi tiếng Việt
+     */
+    String authenticateAndReserve(String username, String password, ClientHandler handler) {
+        synchronized (authLock) {
+            if (!running) {
+                return "Server đang dừng.";
+            }
+            String user = (username != null) ? username.trim() : "";
+            String error = userStore.authenticate(user, password);
+            if (error != null) {
+                return error;
+            }
+            if (clientsByName.containsKey(user)) {
+                return "Tài khoản \"" + user + "\" đang đăng nhập ở nơi khác.";
+            }
+            handler.setClientName(user);
+            clientsByName.put(user, handler);
+            return null;
+        }
+    }
+
+    /**
      * Được {@link ClientHandler} gọi sau khi đã mở luồng dữ liệu và gửi tên định danh.
      *
      * @return {@code false} nếu server đã dừng trong lúc client đang kết nối
@@ -539,8 +590,8 @@ public class ChatServer {
             return false;
         }
         handlers.add(handler);
-        clientsByName.put(handler.getClientName(), handler);
-        log(handler.getClientName() + " đã tham gia phòng chat. Số client đang kết nối: " + handlers.size());
+        clientsByName.putIfAbsent(handler.getClientName(), handler);
+        log(handler.getClientName() + " đã đăng nhập và tham gia phòng chat. Số client đang kết nối: " + handlers.size());
         notifyClientCount();
         notifyClientList();
         broadcastSystem(handler.getClientName() + " đã tham gia phòng chat.");
@@ -597,11 +648,13 @@ public class ChatServer {
      * Nhóm rỗng bị xóa khỏi server.</p>
      */
     void removeHandler(ClientHandler handler) {
+        String clientName = handler.getClientName();
+        if (clientName != null) {
+            clientsByName.remove(clientName, handler);
+        }
         if (!handlers.remove(handler)) {
             return;
         }
-        String clientName = handler.getClientName();
-        clientsByName.remove(clientName, handler);
         log(clientName + " đã rời phòng chat. Số client đang kết nối: " + handlers.size());
         notifyClientCount();
         notifyClientList();
@@ -749,14 +802,14 @@ public class ChatServer {
             Group group = new Group(groupId, creatorName, groupName, memberNames);
             groups.put(groupId, group);
 
+            broadcastGroupList();
             String line = Protocol.groupInfoMessage(groupId, memberNames);
             for (String name : memberNames) {
                 sendLineTo(name, line);
             }
-            log("Tạo nhóm " + groupId + " (" + groupName + ", trưởng nhóm " + creatorName + "): "
+            log("Tạo nhóm \"" + groupName + "\" (trưởng nhóm " + creatorName + "): "
                     + String.join(", ", memberNames));
         }
-        broadcastGroupList();
         notifyGroupCount();
         notifyGroupList();
     }
@@ -816,7 +869,7 @@ public class ChatServer {
                     + ". Hãy duyệt hoặc từ chối trong tab Nhóm."));
             sendGroupRequests(ownerName);
         }
-        log(requesterName + " xin tham gia nhóm " + id + " (chờ " + ownerName + " duyệt).");
+        log(requesterName + " xin tham gia nhóm " + labelOf(group) + " (chờ " + ownerName + " duyệt).");
     }
 
     /**
@@ -859,22 +912,22 @@ public class ChatServer {
                 if (failure != null) {
                     sendError(ownerName, Protocol.ERROR_UNKNOWN_MEMBER, failure);
                     sendLineTo(requester, Protocol.groupJoinResultMessage(id, false, failure));
-                    log("Duyệt " + requester + " vào nhóm " + id + " thất bại: " + failure);
+                    log("Duyệt " + requester + " vào nhóm " + labelOf(group) + " thất bại: " + failure);
                 } else {
                     sendLineTo(requester, Protocol.groupJoinResultMessage(id, true,
                             "Trưởng nhóm " + ownerName + " đã duyệt bạn vào nhóm "
                                     + labelOf(group) + "."));
-                    log("Trưởng nhóm " + ownerName + " duyệt " + requester + " vào nhóm " + id + ".");
+                    log("Trưởng nhóm " + ownerName + " duyệt " + requester + " vào nhóm " + labelOf(group) + ".");
                 }
             } else {
                 sendLineTo(requester, Protocol.groupJoinResultMessage(id, false,
                         "Trưởng nhóm " + ownerName + " đã từ chối yêu cầu tham gia nhóm "
                                 + labelOf(group) + "."));
-                log("Trưởng nhóm " + ownerName + " từ chối " + requester + " vào nhóm " + id + ".");
+                broadcastGroupList();
+                log("Trưởng nhóm " + ownerName + " từ chối " + requester + " vào nhóm " + labelOf(group) + ".");
             }
 
             sendGroupRequests(ownerName);
-            broadcastGroupList();
         }
         notifyGroupCount();
         notifyGroupList();
@@ -917,9 +970,8 @@ public class ChatServer {
                 return;
             }
             sendGroupRequests(ownerName);
-            broadcastGroupList();
         }
-        log("Trưởng nhóm " + ownerName + " thêm " + member + " vào nhóm " + id + ".");
+        log("Trưởng nhóm " + ownerName + " thêm " + member + " vào nhóm " + labelOf(group) + ".");
         notifyGroupCount();
         notifyGroupList();
     }
@@ -973,7 +1025,7 @@ public class ChatServer {
             sendGroupRequests(ownerName);
             broadcastGroupList();
         }
-        log("Trưởng nhóm " + ownerName + " xóa " + member + " khỏi nhóm " + id + ".");
+        log("Trưởng nhóm " + ownerName + " xóa " + member + " khỏi nhóm " + labelOf(group) + ".");
         notifyGroupCount();
         notifyGroupList();
     }
@@ -1012,10 +1064,10 @@ public class ChatServer {
         group.setName(name);
         synchronized (broadcastLock) {
             sendToNames(group.snapshotMembers(), Protocol.systemMessage(ownerName
-                    + " đã đổi tên nhóm " + id + " từ \"" + oldName + "\" thành \"" + name + "\"."));
+                    + " đã đổi tên nhóm \"" + oldName + "\" thành \"" + name + "\"."));
             broadcastGroupList();
         }
-        log("Trưởng nhóm " + ownerName + " đổi tên nhóm " + id + ": \"" + oldName
+        log("Trưởng nhóm " + ownerName + " đổi tên nhóm \"" + oldName
                 + "\" -> \"" + name + "\".");
         notifyGroupList();
     }
@@ -1054,7 +1106,7 @@ public class ChatServer {
             sendGroupRequests(ownerName);
             broadcastGroupList();
         }
-        log("Trưởng nhóm " + ownerName + " xóa nhóm " + id + ".");
+        log("Trưởng nhóm " + ownerName + " xóa nhóm " + labelOf(group) + ".");
         notifyGroupCount();
         notifyGroupList();
     }
@@ -1083,6 +1135,7 @@ public class ChatServer {
         }
 
         group.removeJoinRequest(memberName);
+        broadcastGroupList();
         sendLineTo(memberName, Protocol.groupInfoMessage(group.getId(), group.snapshotMembers()));
         List<String> others = new ArrayList<>(group.snapshotMembers());
         others.remove(memberName);
@@ -1169,14 +1222,14 @@ public class ChatServer {
 
     /**
      * @param group nhóm cần lấy nhãn
-     * @return nhãn hiển thị dạng {@code "Tên nhóm (G1)"} hoặc chỉ mã nhóm nếu chưa có tên
+     * @return tên hiển thị của nhóm (hoặc mã nhóm nếu chưa có tên)
      */
     private String labelOf(Group group) {
         String name = group.getName();
-        if (name == null || name.isBlank() || name.equals(group.getId())) {
+        if (name == null || name.isBlank()) {
             return group.getId();
         }
-        return name + " (" + group.getId() + ")";
+        return name;
     }
 
 
@@ -1200,7 +1253,8 @@ public class ChatServer {
             return;
         }
         if (!group.contains(senderName)) {
-            sendError(senderName, Protocol.ERROR_NOT_MEMBER, "Bạn không phải thành viên nhóm " + id + ".");
+            sendError(senderName, Protocol.ERROR_NOT_MEMBER,
+                    "Bạn không phải thành viên nhóm " + labelOf(group) + ".");
             return;
         }
 
@@ -1210,7 +1264,7 @@ public class ChatServer {
                 sendLineTo(member, line);
             }
         }
-        log("[Nhóm " + id + "] " + senderName + ": " + text);
+        log("[Nhóm " + labelOf(group) + "] " + senderName + ": " + text);
     }
 
     /**
@@ -1231,7 +1285,8 @@ public class ChatServer {
             return;
         }
         if (!group.contains(senderName)) {
-            sendError(senderName, Protocol.ERROR_NOT_MEMBER, "Bạn không phải thành viên nhóm " + id + ".");
+            sendError(senderName, Protocol.ERROR_NOT_MEMBER,
+                    "Bạn không phải thành viên nhóm " + labelOf(group) + ".");
             return;
         }
         removeMemberAndNotify(group, senderName, "đã rời nhóm");
@@ -1270,20 +1325,20 @@ public class ChatServer {
         group.removeJoinRequest(memberName);
         if (group.isEmpty()) {
             groups.remove(group.getId(), group);
-            log("Nhóm " + group.getId() + " không còn thành viên, đã xóa.");
+            log("Nhóm " + labelOf(group) + " không còn thành viên, đã xóa.");
             return;
         }
         if (group.isOwner(memberName)) {
             String newOwner = group.snapshotMembers().get(0);
             group.setOwner(newOwner);
             sendLineTo(newOwner, Protocol.systemMessage(
-                    "Bạn trở thành trưởng nhóm mới của nhóm " + group.getId() + "."));
+                    "Bạn trở thành trưởng nhóm mới của nhóm " + labelOf(group) + "."));
             sendGroupRequests(newOwner);
-            log("Chuyển quyền trưởng nhóm " + group.getId() + " sang " + newOwner + ".");
+            log("Chuyển quyền trưởng nhóm " + labelOf(group) + " sang " + newOwner + ".");
         }
         String line = Protocol.groupMemberLeftMessage(group.getId(), memberName, reason);
         sendToNames(group.snapshotMembers(), line);
-        log(memberName + " " + reason + " khỏi nhóm " + group.getId()
+        log(memberName + " " + reason + " khỏi nhóm " + labelOf(group)
                 + " (còn " + group.size() + " thành viên).");
     }
 
@@ -1545,14 +1600,14 @@ public class ChatServer {
             return "Nhóm " + id + " không tồn tại.";
         }
         if (group.contains(member)) {
-            return member + " đã là thành viên của nhóm " + id + ".";
+            return member + " đã là thành viên của nhóm " + labelOf(group) + ".";
         }
         ClientHandler memberHandler = clientsByName.get(member);
         if (memberHandler == null || memberHandler.isClosed()) {
             return "Client " + member + " không còn kết nối.";
         }
         if (group.size() >= MAX_GROUP_MEMBERS) {
-            return "Nhóm " + id + " đã đủ " + MAX_GROUP_MEMBERS + " thành viên.";
+            return "Nhóm " + labelOf(group) + " đã đủ " + MAX_GROUP_MEMBERS + " thành viên.";
         }
         if (countGroupsOf(member) >= MAX_GROUPS_PER_CLIENT) {
             return member + " đã tham gia tối đa " + MAX_GROUPS_PER_CLIENT + " nhóm.";
@@ -1560,18 +1615,18 @@ public class ChatServer {
 
         synchronized (broadcastLock) {
             if (!group.addMember(member)) {
-                return member + " đã là thành viên của nhóm " + id + ".";
+                return member + " đã là thành viên của nhóm " + labelOf(group) + ".";
             }
             group.removeJoinRequest(member);
+            broadcastGroupList();
             sendLineTo(member, Protocol.groupInfoMessage(id, group.snapshotMembers()));
             List<String> others = new ArrayList<>(group.snapshotMembers());
             others.remove(member);
             sendToNames(others, Protocol.systemMessage(
-                    member + " đã được quản trị viên thêm vào nhóm " + id + "."));
+                    member + " đã được quản trị viên thêm vào nhóm " + labelOf(group) + "."));
             sendGroupRequests(group.getOwner());
-            broadcastGroupList();
         }
-        log("Quản trị viên thêm " + member + " vào nhóm " + id
+        log("Quản trị viên thêm " + member + " vào nhóm " + labelOf(group)
                 + " (còn " + group.size() + " thành viên).");
         notifyGroupCount();
         notifyGroupList();
@@ -1602,21 +1657,21 @@ public class ChatServer {
             return "Nhóm " + id + " không tồn tại.";
         }
         if (!group.contains(member)) {
-            return member + " không phải thành viên của nhóm " + id + ".";
+            return member + " không phải thành viên của nhóm " + labelOf(group) + ".";
         }
 
         synchronized (broadcastLock) {
             if (group.size() <= Protocol.MIN_GROUP_MEMBERS) {
-                return "Không thể xóa thành viên khi nhóm " + id + " chỉ còn "
+                return "Không thể xóa thành viên khi nhóm " + labelOf(group) + " chỉ còn "
                         + group.size() + " thành viên (tối thiểu "
                         + Protocol.MIN_GROUP_MEMBERS + " thành viên).";
             }
             removeMemberAndNotify(group, member, "bị quản trị viên xóa khỏi nhóm");
             sendLineTo(member, Protocol.groupDeletedMessage(id,
-                    "Bạn đã bị quản trị viên xóa khỏi nhóm " + id + "."));
+                    "Bạn đã bị quản trị viên xóa khỏi nhóm " + labelOf(group) + "."));
             broadcastGroupList();
         }
-        log("Quản trị viên xóa " + member + " khỏi nhóm " + id + ".");
+        log("Quản trị viên xóa " + member + " khỏi nhóm " + labelOf(group) + ".");
         notifyGroupCount();
         notifyGroupList();
         return null;
@@ -1650,9 +1705,9 @@ public class ChatServer {
         String oldName = group.getName();
         group.setName(name);
         sendToNames(group.snapshotMembers(), Protocol.systemMessage(
-                "Quản trị viên đã đổi tên nhóm " + id + " thành \"" + name + "\"."));
+                "Quản trị viên đã đổi tên nhóm \"" + oldName + "\" thành \"" + name + "\"."));
         broadcastGroupList();
-        log("Quản trị viên đổi tên nhóm " + id + ": \"" + oldName + "\" -> \"" + name + "\".");
+        log("Quản trị viên đổi tên nhóm \"" + oldName + "\" -> \"" + name + "\".");
         notifyGroupList();
         return null;
     }
@@ -1676,10 +1731,10 @@ public class ChatServer {
         synchronized (broadcastLock) {
             groups.remove(id, group);
             sendToNames(group.snapshotMembers(), Protocol.groupDeletedMessage(id,
-                    "Nhóm " + id + " đã bị quản trị viên xóa."));
+                    "Nhóm " + labelOf(group) + " đã bị quản trị viên xóa."));
             broadcastGroupList();
         }
-        log("Quản trị viên xóa nhóm " + id + " (\"" + group.getName() + "\", "
+        log("Quản trị viên xóa nhóm \"" + group.getName() + "\" ("
                 + group.size() + " thành viên).");
         notifyGroupCount();
         notifyGroupList();

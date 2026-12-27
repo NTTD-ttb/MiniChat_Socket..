@@ -119,19 +119,32 @@ public class ChatClient {
     }
 
     /**
-     * Mở kết nối tới server. Đây là thao tác blocking nên phải gọi từ luồng nền
-     * để không làm treo giao diện.
+     * Đăng nhập vào server bằng tài khoản đã đăng ký. Đây là thao tác blocking nên phải
+     * gọi từ luồng nền để không làm treo giao diện.
      *
-     * @throws IOException nếu không kết nối được (server chưa chạy, sai IP/cổng, timeout...)
-     * @throws IllegalStateException nếu client đang kết nối
-     * @throws IllegalArgumentException nếu IP hoặc cổng không hợp lệ
+     * @param host     địa chỉ IP hoặc tên miền của server
+     * @param port     cổng lắng nghe của server
+     * @param username tên đăng nhập
+     * @param password mật khẩu
+     * @throws IOException              nếu không kết nối được hoặc sai thông tin đăng nhập
+     * @throws IllegalStateException    nếu client đang kết nối
+     * @throws IllegalArgumentException nếu tham số không hợp lệ
      */
-    public void connect(String host, int port) throws IOException {
-        openConnection(host, port);
+    public void login(String host, int port, String username, String password) throws IOException {
+        String user = (username != null) ? username.trim() : "";
+        String pass = (password != null) ? password : "";
+        if (user.isEmpty()) {
+            throw new IllegalArgumentException("Tên đăng nhập không được để trống.");
+        }
+        if (pass.isEmpty() || pass.indexOf('\r') >= 0 || pass.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException("Mật khẩu không hợp lệ.");
+        }
+
+        openConnection(host, port, Protocol.loginMessage(user, pass));
 
         if (!awaitJoinDecision(JOIN_TIMEOUT_MS)) {
             String reason = (joinDenyReason != null) ? joinDenyReason
-                    : "Hết thời gian chờ Server chấp nhận yêu cầu kết nối.";
+                    : "Hết thời gian chờ Server phản hồi đăng nhập.";
             // Chủ động đóng nên receiveLoop không báo "mất kết nối" lần nữa.
             intentionalDisconnect = true;
             closeResources();
@@ -142,12 +155,70 @@ public class ChatClient {
     }
 
     /**
-     * Mở socket, khởi động luồng nhận và gửi yêu cầu tham gia.
+     * Gửi yêu cầu đăng ký tài khoản mới tới server qua socket TCP. Đây là thao tác
+     * blocking nên phải gọi từ luồng nền.
      *
-     * <p>Phần chờ duyệt nằm ngoài khóa của đối tượng (xem {@link #connect}) để
+     * @param host     địa chỉ IP hoặc tên miền của server
+     * @param port     cổng lắng nghe của server
+     * @param username tên đăng nhập muốn đăng ký
+     * @param password mật khẩu
+     * @return thông báo thành công từ server
+     * @throws IOException              nếu không kết nối được hoặc server từ chối đăng ký
+     * @throws IllegalArgumentException nếu tham số không hợp lệ
+     */
+    public static String register(String host, int port, String username, String password) throws IOException {
+        if (host == null || host.trim().isEmpty()) {
+            throw new IllegalArgumentException("Địa chỉ IP không được để trống.");
+        }
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Cổng không hợp lệ: " + port + " (phải nằm trong khoảng 1..65535)");
+        }
+        String user = (username != null) ? username.trim() : "";
+        String pass = (password != null) ? password : "";
+        if (user.isEmpty()) {
+            throw new IllegalArgumentException("Tên đăng nhập không được để trống.");
+        }
+        if (pass.isEmpty() || pass.indexOf('\r') >= 0 || pass.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException("Mật khẩu không hợp lệ.");
+        }
+
+        try (Socket regSocket = new Socket()) {
+            regSocket.connect(new InetSocketAddress(host.trim(), port), CONNECT_TIMEOUT_MS);
+            regSocket.setSoTimeout(JOIN_TIMEOUT_MS);
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(regSocket.getInputStream(), StandardCharsets.UTF_8));
+            PrintWriter writer = new PrintWriter(
+                    new OutputStreamWriter(regSocket.getOutputStream(), StandardCharsets.UTF_8), true);
+
+            writer.print(Protocol.registerMessage(user, pass) + "\n");
+            writer.flush();
+            if (writer.checkError()) {
+                throw new IOException("Không gửi được yêu cầu đăng ký tới server.");
+            }
+
+            String response = reader.readLine();
+            if (response == null) {
+                throw new IOException("Server đóng kết nối mà không phản hồi yêu cầu đăng ký.");
+            }
+            String type = Protocol.typeOf(response);
+            if (Protocol.TYPE_REGISTER_OK.equals(type)) {
+                return Protocol.payload(response).trim();
+            }
+            if (Protocol.TYPE_REGISTER_FAIL.equals(type) || Protocol.TYPE_JOIN_DENY.equals(type)) {
+                String reason = Protocol.payload(response).trim();
+                throw new IOException(reason.isEmpty() ? "Đăng ký thất bại." : reason);
+            }
+            throw new IOException("Phản hồi không hợp lệ từ server: " + response);
+        }
+    }
+
+    /**
+     * Mở socket, khởi động luồng nhận và gửi gói tin xác thực đầu tiên.
+     *
+     * <p>Phần chờ phản hồi nằm ngoài khóa của đối tượng (xem {@link #login}) để
      * {@code receiveLoop} vẫn đóng được tài nguyên khi Server ngắt kết nối.</p>
      */
-    private synchronized void openConnection(String host, int port) throws IOException {
+    private synchronized void openConnection(String host, int port, String initialLine) throws IOException {
         if (connected) {
             throw new IllegalStateException("Client đã kết nối tới " + this.host + ":" + this.port);
         }
@@ -183,9 +254,9 @@ public class ChatClient {
         this.receiverThread = thread;
         thread.start();
 
-        // Gửi yêu cầu tham gia; kết quả duyệt được chờ ở connect().
+        // Gửi yêu cầu đăng nhập; kết quả được chờ ở login().
         try {
-            sendLine(Protocol.joinRequestMessage());
+            sendLine(initialLine);
         } catch (IOException e) {
             intentionalDisconnect = true;
             closeResources();
