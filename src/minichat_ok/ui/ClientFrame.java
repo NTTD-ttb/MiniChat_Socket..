@@ -79,10 +79,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private static final int THUMB_MAX_WIDTH = 280;
     private static final int THUMB_MAX_HEIGHT = 210;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final Color COLOR_OK = new Color(0, 128, 0);
-    private static final Color COLOR_ERROR = new Color(180, 0, 0);
-    private static final Color COLOR_WAIT = new Color(180, 120, 0);
-    private static final Color COLOR_IDLE = Color.DARK_GRAY;
+    private static final Color COLOR_OK = UiTheme.SUCCESS_HOVER;
+    private static final Color COLOR_ERROR = UiTheme.DANGER;
+    private static final Color COLOR_WAIT = UiTheme.WAIT;
+    private static final Color COLOR_IDLE = UiTheme.TEXT_MUTED;
 
     // --- Kết nối / đăng nhập / trạng thái ---
     private final JTextField hostField = new JTextField(DEFAULT_HOST, 12);
@@ -263,19 +263,54 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
         JPanel root = new JPanel(new BorderLayout(8, 8));
+        UiTheme.stylePanel(root);
         root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         setContentPane(root);
 
-        JPanel serverPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        serverPanel.add(new JLabel("IP:"));
-        serverPanel.add(hostField);
-        serverPanel.add(new JLabel("Cổng:"));
-        serverPanel.add(portField);
-        serverPanel.add(new JLabel("   Trạng thái:"));
+        UiTheme.styleTextField(hostField);
+        UiTheme.styleTextField(portField);
+        UiTheme.styleTextField(usernameField);
+        UiTheme.styleTextField(passwordField);
+        UiTheme.stylePrimaryButton(loginButton);
+        UiTheme.styleSecondaryButton(registerButton);
+        UiTheme.styleDangerButton(logoutButton);
+        UiTheme.styleTextField(inputField);
+        UiTheme.styleSecondaryButton(imageButton);
+        UiTheme.stylePrimaryButton(sendButton);
+        UiTheme.styleTextField(privateInput);
+        UiTheme.styleSecondaryButton(privateImageButton);
+        UiTheme.stylePrimaryButton(privateSendButton);
+        UiTheme.styleTextField(groupInput);
+        UiTheme.styleSecondaryButton(groupImageButton);
+        UiTheme.stylePrimaryButton(groupSendButton);
+        UiTheme.stylePrimaryButton(createGroupButton);
+        UiTheme.styleDangerButton(leaveGroupButton);
+        UiTheme.stylePrimaryButton(joinGroupButton);
+        UiTheme.styleSuccessButton(approveJoinButton);
+        UiTheme.styleDangerButton(refuseJoinButton);
+        UiTheme.styleSecondaryButton(addMemberButton);
+        UiTheme.styleDangerButton(kickMemberButton);
+        UiTheme.styleSecondaryButton(renameGroupButton);
+        UiTheme.styleDangerButton(deleteGroupButton);
+
+        JPanel addrPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        UiTheme.stylePanel(addrPanel);
+        addrPanel.add(new JLabel("IP:"));
+        addrPanel.add(hostField);
+        addrPanel.add(new JLabel("Cổng:"));
+        addrPanel.add(portField);
+        addrPanel.add(new JLabel("   Trạng thái:"));
+
+        statusLabel.setFont(UiTheme.UI_BOLD_FONT);
         statusLabel.setForeground(COLOR_IDLE);
-        serverPanel.add(statusLabel);
+
+        JPanel serverPanel = new JPanel(new BorderLayout(6, 0));
+        UiTheme.stylePanel(serverPanel);
+        serverPanel.add(addrPanel, BorderLayout.WEST);
+        serverPanel.add(statusLabel, BorderLayout.CENTER);
 
         JPanel accountPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        UiTheme.stylePanel(accountPanel);
         accountPanel.add(new JLabel("Tài khoản:"));
         accountPanel.add(usernameField);
         accountPanel.add(new JLabel("Mật khẩu:"));
@@ -285,11 +320,12 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         accountPanel.add(logoutButton);
 
         JPanel topPanel = new JPanel(new GridLayout(2, 1, 0, 2));
-        topPanel.setBorder(BorderFactory.createTitledBorder("Kết nối & Tài khoản"));
+        UiTheme.styleCardPanel(topPanel, "Kết nối & Tài khoản");
         topPanel.add(serverPanel);
         topPanel.add(accountPanel);
         root.add(topPanel, BorderLayout.NORTH);
 
+        UiTheme.styleTabs(tabs);
         tabs.addTab("Phòng chung", buildLobbyPanel());
         privateTabIndex = tabs.getTabCount();
         tabs.addTab("Chat riêng", buildPrivatePanel());
@@ -318,25 +354,28 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         appendLog("Nhập IP, cổng, tài khoản và mật khẩu rồi bấm Đăng nhập (hoặc bấm Đăng ký).");
         updateControls();
 
-        setPreferredSize(new Dimension(980, 620));
-        setMinimumSize(new Dimension(820, 520));
+        setPreferredSize(new Dimension(1040, 640));
+        setMinimumSize(new Dimension(880, 540));
         pack();
         setLocationRelativeTo(null);
     }
 
     private JPanel buildLobbyPanel() {
         JPanel panel = new JPanel(new BorderLayout(0, 8));
+        UiTheme.stylePanel(panel);
         panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
         JScrollPane scrollPane = new JScrollPane(chatArea);
-        scrollPane.setBorder(BorderFactory.createTitledBorder("Tin nhắn phòng chung"));
+        UiTheme.styleScrollPane(scrollPane, "Tin nhắn phòng chung");
         panel.add(scrollPane, BorderLayout.CENTER);
 
         JPanel actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        UiTheme.stylePanel(actionButtons);
         actionButtons.add(imageButton);
         actionButtons.add(sendButton);
 
         JPanel inputPanel = new JPanel(new BorderLayout(8, 0));
+        UiTheme.stylePanel(inputPanel);
         inputPanel.add(new JLabel("Nội dung:"), BorderLayout.WEST);
         inputPanel.add(inputField, BorderLayout.CENTER);
         inputPanel.add(actionButtons, BorderLayout.EAST);
@@ -346,41 +385,47 @@ public class ClientFrame extends JFrame implements ChatClientListener {
 
     private JPanel buildPrivatePanel() {
         JPanel panel = new JPanel(new BorderLayout());
+        UiTheme.stylePanel(panel);
         panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
         onlineList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         onlineList.setVisibleRowCount(18);
-        onlineList.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        UiTheme.styleList(onlineList);
         onlineList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 onPrivateTargetSelected();
             }
         });
         JScrollPane usersScroll = new JScrollPane(onlineList);
-        usersScroll.setBorder(BorderFactory.createTitledBorder("Client đang online"));
+        UiTheme.styleScrollPane(usersScroll, "Client đang online");
         JPanel usersPanel = new JPanel(new BorderLayout());
+        UiTheme.stylePanel(usersPanel);
         usersPanel.add(usersScroll, BorderLayout.CENTER);
         usersPanel.setPreferredSize(new Dimension(210, 0));
 
-        privateHeader.setBorder(BorderFactory.createEmptyBorder(2, 4, 6, 4));
+        UiTheme.styleHeaderBanner(privateHeader);
         JScrollPane privateScroll = new JScrollPane(privateArea);
-        privateScroll.setBorder(BorderFactory.createTitledBorder("Tin nhắn riêng"));
+        UiTheme.styleScrollPane(privateScroll, "Tin nhắn riêng");
 
         JPanel privateButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        UiTheme.stylePanel(privateButtons);
         privateButtons.add(privateImageButton);
         privateButtons.add(privateSendButton);
 
         JPanel privateInputPanel = new JPanel(new BorderLayout(8, 0));
+        UiTheme.stylePanel(privateInputPanel);
         privateInputPanel.add(new JLabel("Nhắn riêng:"), BorderLayout.WEST);
         privateInputPanel.add(privateInput, BorderLayout.CENTER);
         privateInputPanel.add(privateButtons, BorderLayout.EAST);
 
         JPanel right = new JPanel(new BorderLayout(0, 8));
+        UiTheme.stylePanel(right);
         right.add(privateHeader, BorderLayout.NORTH);
         right.add(privateScroll, BorderLayout.CENTER);
         right.add(privateInputPanel, BorderLayout.SOUTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, usersPanel, right);
+        UiTheme.styleSplitPane(split);
         split.setResizeWeight(0.0);
         split.setDividerLocation(210);
         panel.add(split, BorderLayout.CENTER);
@@ -393,14 +438,16 @@ public class ClientFrame extends JFrame implements ChatClientListener {
 
     private JPanel buildGroupPanel() {
         JPanel panel = new JPanel(new BorderLayout());
+        UiTheme.stylePanel(panel);
         panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
+        UiTheme.styleTabs(groupSideTabs);
         groupSideTabs.addTab("Nhóm của bạn", buildMyGroupsSection());
         allGroupsTabIndex = groupSideTabs.getTabCount();
         groupSideTabs.addTab("Tất cả nhóm", buildAllGroupsSection());
         joinRequestsTabIndex = groupSideTabs.getTabCount();
         groupSideTabs.addTab("Yêu cầu duyệt", buildJoinRequestsSection());
-        groupSideTabs.setPreferredSize(new Dimension(300, 0));
+        groupSideTabs.setPreferredSize(new Dimension(330, 0));
         groupSideTabs.addChangeListener(e -> {
             if (groupSideTabs.getSelectedIndex() == allGroupsTabIndex) {
                 // Mở tab "Tất cả nhóm" thì xin ảnh chụp mới nhất để danh sách không cũ.
@@ -408,27 +455,31 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             }
         });
 
-        groupHeader.setBorder(BorderFactory.createEmptyBorder(2, 4, 6, 4));
+        UiTheme.styleHeaderBanner(groupHeader);
         JScrollPane groupChatScroll = new JScrollPane(groupArea);
-        groupChatScroll.setBorder(BorderFactory.createTitledBorder("Tin nhắn nhóm"));
+        UiTheme.styleScrollPane(groupChatScroll, "Tin nhắn nhóm");
 
         JPanel groupActionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        UiTheme.stylePanel(groupActionButtons);
         groupActionButtons.add(groupImageButton);
         groupActionButtons.add(groupSendButton);
 
         JPanel groupInputPanel = new JPanel(new BorderLayout(8, 0));
+        UiTheme.stylePanel(groupInputPanel);
         groupInputPanel.add(new JLabel("Nhắn nhóm:"), BorderLayout.WEST);
         groupInputPanel.add(groupInput, BorderLayout.CENTER);
         groupInputPanel.add(groupActionButtons, BorderLayout.EAST);
 
         JPanel right = new JPanel(new BorderLayout(0, 8));
+        UiTheme.stylePanel(right);
         right.add(buildGroupHeaderSection(), BorderLayout.NORTH);
         right.add(groupChatScroll, BorderLayout.CENTER);
         right.add(groupInputPanel, BorderLayout.SOUTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, groupSideTabs, right);
+        UiTheme.styleSplitPane(split);
         split.setResizeWeight(0.0);
-        split.setDividerLocation(300);
+        split.setDividerLocation(330);
         panel.add(split, BorderLayout.CENTER);
 
         createGroupButton.addActionListener(e -> createGroup());
@@ -452,19 +503,22 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private JPanel buildMyGroupsSection() {
         groupList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         groupList.setVisibleRowCount(14);
+        UiTheme.styleList(groupList);
         groupList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 onGroupSelected();
             }
         });
         JScrollPane groupScroll = new JScrollPane(groupList);
-        groupScroll.setBorder(BorderFactory.createEmptyBorder());
+        UiTheme.styleFlatScrollPane(groupScroll);
 
         JPanel groupButtons = new JPanel(new GridLayout(1, 2, 6, 4));
+        UiTheme.stylePanel(groupButtons);
         groupButtons.add(createGroupButton);
         groupButtons.add(leaveGroupButton);
 
         JPanel section = new JPanel(new BorderLayout(0, 6));
+        UiTheme.stylePanel(section);
         section.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         section.add(groupScroll, BorderLayout.CENTER);
         section.add(groupButtons, BorderLayout.SOUTH);
@@ -477,21 +531,25 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private JPanel buildAllGroupsSection() {
         allGroupList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         allGroupList.setVisibleRowCount(14);
+        UiTheme.styleList(allGroupList);
         allGroupList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 updateGroupControls();
             }
         });
         JScrollPane allScroll = new JScrollPane(allGroupList);
-        allScroll.setBorder(BorderFactory.createEmptyBorder());
+        UiTheme.styleFlatScrollPane(allScroll);
 
         JPanel buttons = new JPanel(new GridLayout(1, 1, 6, 4));
+        UiTheme.stylePanel(buttons);
         buttons.add(joinGroupButton);
 
         JPanel section = new JPanel(new BorderLayout(0, 6));
+        UiTheme.stylePanel(section);
         section.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        section.add(new JLabel("Chọn một nhóm rồi bấm \"Xin vào nhóm\" để chờ trưởng nhóm duyệt."),
-                BorderLayout.NORTH);
+        JLabel hintLabel = new JLabel("Chọn nhóm rồi bấm \"Xin vào nhóm\" để chờ duyệt.");
+        hintLabel.setForeground(UiTheme.TEXT_MUTED);
+        section.add(hintLabel, BorderLayout.NORTH);
         section.add(allScroll, BorderLayout.CENTER);
         section.add(buttons, BorderLayout.SOUTH);
         return section;
@@ -503,19 +561,22 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private JPanel buildJoinRequestsSection() {
         joinRequestList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         joinRequestList.setVisibleRowCount(14);
+        UiTheme.styleList(joinRequestList);
         joinRequestList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 updateGroupControls();
             }
         });
         JScrollPane requestScroll = new JScrollPane(joinRequestList);
-        requestScroll.setBorder(BorderFactory.createEmptyBorder());
+        UiTheme.styleFlatScrollPane(requestScroll);
 
         JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 4));
+        UiTheme.stylePanel(buttons);
         buttons.add(approveJoinButton);
         buttons.add(refuseJoinButton);
 
         JPanel section = new JPanel(new BorderLayout(0, 6));
+        UiTheme.stylePanel(section);
         section.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         section.add(requestScroll, BorderLayout.CENTER);
         section.add(buttons, BorderLayout.SOUTH);
@@ -532,12 +593,14 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         deleteGroupButton.setToolTipText("Xóa hẳn nhóm (chỉ trưởng nhóm)");
 
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        UiTheme.stylePanel(toolbar);
         toolbar.add(addMemberButton);
         toolbar.add(kickMemberButton);
         toolbar.add(renameGroupButton);
         toolbar.add(deleteGroupButton);
 
-        JPanel header = new JPanel(new BorderLayout());
+        JPanel header = new JPanel(new BorderLayout(0, 4));
+        UiTheme.stylePanel(header);
         header.add(toolbar, BorderLayout.NORTH);
         header.add(groupHeader, BorderLayout.CENTER);
         return header;
@@ -730,7 +793,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
 
     @Override
     public void onChatMessage(String sender, String text) {
-        SwingUtilities.invokeLater(() -> appendLog(sender + ": " + text));
+        SwingUtilities.invokeLater(() -> {
+            boolean mine = clientName != null && sender.equals(clientName);
+            appendLog((mine ? "Tôi: " : sender + ": ") + text);
+        });
     }
 
     @Override
@@ -1928,7 +1994,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private static JTextPane createChatPane() {
         JTextPane pane = new JTextPane();
         pane.setEditable(false);
+        pane.setBackground(UiTheme.BG_CARD);
+        pane.setForeground(UiTheme.TEXT_PRIMARY);
         pane.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        pane.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         return pane;
     }
 
@@ -1944,19 +2013,14 @@ public class ClientFrame extends JFrame implements ChatClientListener {
 
     private void appendEntryToPane(JTextPane pane, ChatEntry entry) {
         StyledDocument doc = pane.getStyledDocument();
-        SimpleAttributeSet attrs = new SimpleAttributeSet();
-        StyleConstants.setFontFamily(attrs, Font.MONOSPACED);
-        StyleConstants.setFontSize(attrs, 13);
         try {
-            if (entry.thumbnail == null) {
-                doc.insertString(doc.getLength(), entry.text + System.lineSeparator(), attrs);
-            } else {
-                doc.insertString(doc.getLength(), entry.text + System.lineSeparator(), attrs);
+            insertStyledLine(doc, entry.text);
+            if (entry.thumbnail != null) {
                 pane.setCaretPosition(doc.getLength());
                 JLabel imgLabel = new JLabel(entry.thumbnail);
                 imgLabel.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(new Color(200, 200, 200)),
-                        BorderFactory.createEmptyBorder(2, 2, 2, 2)));
+                        BorderFactory.createLineBorder(UiTheme.PRIMARY_BORDER, 1),
+                        BorderFactory.createEmptyBorder(3, 3, 3, 3)));
                 imgLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 imgLabel.setToolTipText("Bấm để xem ảnh lớn hoặc lưu ảnh: " + entry.fileName);
                 imgLabel.addMouseListener(new MouseAdapter() {
@@ -1966,12 +2030,74 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                     }
                 });
                 pane.insertComponent(imgLabel);
-                doc.insertString(doc.getLength(), System.lineSeparator(), attrs);
+                doc.insertString(doc.getLength(), System.lineSeparator(), makeAttrs(UiTheme.TEXT_PRIMARY, false, false));
             }
             pane.setCaretPosition(doc.getLength());
         } catch (BadLocationException ignored) {
             // Không xảy ra vì luôn chèn tại doc.getLength().
         }
+    }
+
+    private static void insertStyledLine(StyledDocument doc, String fullLine) throws BadLocationException {
+        String body = fullLine;
+        if (fullLine.length() >= 11 && fullLine.charAt(0) == '[' && fullLine.charAt(9) == ']'
+                && fullLine.charAt(10) == ' ') {
+            String timestamp = fullLine.substring(0, 11);
+            doc.insertString(doc.getLength(), timestamp, makeAttrs(UiTheme.TEXT_MUTED, false, false));
+            body = fullLine.substring(11);
+        }
+
+        if (body.startsWith("[Hệ thống]")) {
+            doc.insertString(doc.getLength(), body + System.lineSeparator(),
+                    makeAttrs(UiTheme.SUCCESS_HOVER, false, true));
+            return;
+        }
+        if (body.startsWith("[Lỗi]") || body.startsWith("--- Không ")
+                || body.startsWith("--- Mất kết nối") || body.startsWith("--- Server đã dừng")
+                || body.startsWith("--- Đăng nhập thất bại") || body.startsWith("--- Đăng ký thất bại")) {
+            doc.insertString(doc.getLength(), body + System.lineSeparator(),
+                    makeAttrs(UiTheme.DANGER, false, false));
+            return;
+        }
+        if (body.startsWith("---")) {
+            doc.insertString(doc.getLength(), body + System.lineSeparator(),
+                    makeAttrs(UiTheme.TEXT_MUTED, false, true));
+            return;
+        }
+
+        int imageTagIdx = body.indexOf(" đã gửi ảnh: ");
+        if (imageTagIdx > 0) {
+            String sender = body.substring(0, imageTagIdx);
+            Color senderColor = "Tôi".equals(sender) ? UiTheme.PRIMARY_HOVER : UiTheme.SENDER_OTHER;
+            doc.insertString(doc.getLength(), sender, makeAttrs(senderColor, true, false));
+            doc.insertString(doc.getLength(), body.substring(imageTagIdx) + System.lineSeparator(),
+                    makeAttrs(UiTheme.TEXT_PRIMARY, false, false));
+            return;
+        }
+
+        int colonIdx = body.indexOf(": ");
+        if (colonIdx > 0) {
+            String sender = body.substring(0, colonIdx + 1);
+            String pureSender = body.substring(0, colonIdx);
+            Color senderColor = "Tôi".equals(pureSender) ? UiTheme.PRIMARY_HOVER : UiTheme.SENDER_OTHER;
+            doc.insertString(doc.getLength(), sender, makeAttrs(senderColor, true, false));
+            doc.insertString(doc.getLength(), body.substring(colonIdx + 1) + System.lineSeparator(),
+                    makeAttrs(UiTheme.TEXT_PRIMARY, false, false));
+            return;
+        }
+
+        doc.insertString(doc.getLength(), body + System.lineSeparator(),
+                makeAttrs(UiTheme.TEXT_PRIMARY, false, false));
+    }
+
+    private static SimpleAttributeSet makeAttrs(Color color, boolean bold, boolean italic) {
+        SimpleAttributeSet attrs = new SimpleAttributeSet();
+        StyleConstants.setFontFamily(attrs, Font.MONOSPACED);
+        StyleConstants.setFontSize(attrs, 13);
+        StyleConstants.setForeground(attrs, color);
+        StyleConstants.setBold(attrs, bold);
+        StyleConstants.setItalic(attrs, italic);
+        return attrs;
     }
 
     private static ImageIcon buildThumbnail(byte[] imageData) {
@@ -2025,12 +2151,16 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 : img;
 
         JDialog dialog = new JDialog(this, "Xem ảnh - " + fileName, true);
+        dialog.getContentPane().setBackground(UiTheme.BG_APP);
         dialog.setLayout(new BorderLayout(8, 8));
         JLabel preview = new JLabel(new ImageIcon(displayImg));
         preview.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        dialog.add(new JScrollPane(preview), BorderLayout.CENTER);
+        JScrollPane previewScroll = new JScrollPane(preview);
+        UiTheme.styleFlatScrollPane(previewScroll);
+        dialog.add(previewScroll, BorderLayout.CENTER);
 
         JButton saveBtn = new JButton("Lưu ảnh...");
+        UiTheme.stylePrimaryButton(saveBtn);
         saveBtn.addActionListener(e -> {
             JFileChooser chooser = new JFileChooser(lastImageDirectory);
             chooser.setSelectedFile(new File(fileName));
@@ -2050,9 +2180,11 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             }
         });
         JButton closeBtn = new JButton("Đóng");
+        UiTheme.styleSecondaryButton(closeBtn);
         closeBtn.addActionListener(e -> dialog.dispose());
 
         JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        UiTheme.stylePanel(btnPanel);
         btnPanel.add(saveBtn);
         btnPanel.add(closeBtn);
         dialog.add(btnPanel, BorderLayout.SOUTH);
@@ -2107,6 +2239,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private void setStatus(String text, Color color) {
         statusLabel.setText(text);
         statusLabel.setForeground(color);
+        if (statusLabel.getParent() != null) {
+            statusLabel.getParent().revalidate();
+            statusLabel.getParent().repaint();
+        }
     }
 
     private void showError(String message) {
@@ -2120,6 +2256,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             } catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
                 // Dùng giao diện mặc định của Java nếu không đổi được Look and Feel.
             }
+            UiTheme.applyGlobalDefaults();
             new ClientFrame().setVisible(true);
         });
     }

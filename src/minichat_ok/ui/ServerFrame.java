@@ -52,8 +52,8 @@ public class ServerFrame extends JFrame {
     private static final long serialVersionUID = 1L;
     private static final int DEFAULT_PORT = 5000;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final Color COLOR_RUNNING = new Color(0, 128, 0);
-    private static final Color COLOR_STOPPED = new Color(180, 0, 0);
+    private static final Color COLOR_RUNNING = UiTheme.SUCCESS_HOVER;
+    private static final Color COLOR_STOPPED = UiTheme.DANGER;
 
     private final JTextField portField = new JTextField(String.valueOf(DEFAULT_PORT), 6);
     private final JButton startButton = new JButton("Khởi động");
@@ -90,37 +90,58 @@ public class ServerFrame extends JFrame {
 
     private void initComponents() {
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
-        setLayout(new BorderLayout(8, 8));
+
+        JPanel root = new JPanel(new BorderLayout(8, 8));
+        UiTheme.stylePanel(root);
+        root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        setContentPane(root);
+
+        UiTheme.styleTextField(portField);
+        UiTheme.stylePrimaryButton(startButton);
+        UiTheme.styleDangerButton(stopButton);
+        UiTheme.styleDangerButton(kickButton);
+        UiTheme.styleSecondaryButton(addMemberButton);
+        UiTheme.styleDangerButton(removeMemberButton);
+        UiTheme.styleSecondaryButton(renameGroupButton);
+        UiTheme.styleDangerButton(deleteGroupButton);
 
         JPanel controlPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
-        controlPanel.setBorder(BorderFactory.createTitledBorder("Điều khiển Server"));
+        UiTheme.styleCardPanel(controlPanel, "Điều khiển Server");
         controlPanel.add(new JLabel("Cổng:"));
         controlPanel.add(portField);
         controlPanel.add(startButton);
         controlPanel.add(stopButton);
 
-        JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        statusPanel.add(new JLabel("Trạng thái:"));
+        JPanel statusPanel = new JPanel(new BorderLayout(8, 0));
+        UiTheme.stylePanel(statusPanel);
+        statusPanel.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
+        statusPanel.add(new JLabel("Trạng thái:"), BorderLayout.WEST);
+        statusLabel.setFont(UiTheme.UI_BOLD_FONT);
         statusLabel.setForeground(COLOR_STOPPED);
-        statusPanel.add(statusLabel);
+        statusPanel.add(statusLabel, BorderLayout.CENTER);
 
-        JPanel topPanel = new JPanel(new BorderLayout());
+        JPanel topPanel = new JPanel(new BorderLayout(0, 4));
+        UiTheme.stylePanel(topPanel);
         topPanel.add(controlPanel, BorderLayout.NORTH);
         topPanel.add(statusPanel, BorderLayout.SOUTH);
-        add(topPanel, BorderLayout.NORTH);
+        root.add(topPanel, BorderLayout.NORTH);
 
         logArea.setEditable(false);
         logArea.setLineWrap(true);
         logArea.setWrapStyleWord(true);
+        logArea.setBackground(UiTheme.BG_CARD);
+        logArea.setForeground(UiTheme.TEXT_PRIMARY);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        logArea.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         JScrollPane scrollPane = new JScrollPane(logArea);
-        scrollPane.setBorder(BorderFactory.createTitledBorder("Nhật ký kết nối"));
-        add(scrollPane, BorderLayout.CENTER);
+        UiTheme.styleScrollPane(scrollPane, "Nhật ký kết nối");
+        root.add(scrollPane, BorderLayout.CENTER);
 
+        UiTheme.styleTabs(sideTabs);
         sideTabs.addTab("Người dùng", buildUsersPanel());
         sideTabs.addTab("Nhóm", buildGroupsPanel());
         sideTabs.setPreferredSize(new Dimension(430, 0));
-        add(sideTabs, BorderLayout.EAST);
+        root.add(sideTabs, BorderLayout.EAST);
 
         clientList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
@@ -216,20 +237,25 @@ public class ServerFrame extends JFrame {
      */
     private JPanel buildUsersPanel() {
         clientList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        clientList.setCellRenderer(new ClientInfoRenderer());
+        UiTheme.styleList(clientList, new ClientInfoRenderer());
         clientList.setVisibleRowCount(12);
 
         JScrollPane scroll = new JScrollPane(clientList);
-        scroll.setBorder(BorderFactory.createTitledBorder("Client đang kết nối"));
+        UiTheme.styleScrollPane(scroll, "Client đang kết nối");
 
         kickButton.setToolTipText("Đóng kết nối của client đang chọn");
         kickButton.addActionListener(e -> disconnectSelectedClient());
 
+        clientCountLabel.setForeground(UiTheme.PRIMARY_DARK);
+        clientCountLabel.setFont(UiTheme.UI_BOLD_FONT);
+
         JPanel bottom = new JPanel(new BorderLayout(6, 4));
+        UiTheme.stylePanel(bottom);
         bottom.add(clientCountLabel, BorderLayout.NORTH);
         bottom.add(kickButton, BorderLayout.SOUTH);
 
         JPanel panel = new JPanel(new BorderLayout(0, 6));
+        UiTheme.stylePanel(panel);
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         panel.add(scroll, BorderLayout.CENTER);
         panel.add(bottom, BorderLayout.SOUTH);
@@ -241,20 +267,21 @@ public class ServerFrame extends JFrame {
      */
     private JPanel buildGroupsPanel() {
         groupList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        groupList.setCellRenderer(new GroupInfoRenderer());
+        UiTheme.styleList(groupList, new GroupInfoRenderer());
         groupList.setVisibleRowCount(8);
 
         memberList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UiTheme.styleList(memberList);
         memberList.setVisibleRowCount(6);
 
         JScrollPane groupScroll = new JScrollPane(groupList);
-        groupScroll.setBorder(BorderFactory.createTitledBorder("Nhóm trên Server"));
+        UiTheme.styleScrollPane(groupScroll, "Nhóm trên Server");
         JScrollPane memberScroll = new JScrollPane(memberList);
-        memberScroll.setBorder(BorderFactory.createTitledBorder("Thành viên nhóm đang chọn"));
+        UiTheme.styleScrollPane(memberScroll, "Thành viên nhóm đang chọn");
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, groupScroll, memberScroll);
+        UiTheme.styleSplitPane(split);
         split.setResizeWeight(0.55);
-        split.setBorder(null);
 
         addMemberButton.addActionListener(e -> addMemberToSelectedGroup());
         removeMemberButton.addActionListener(e -> removeSelectedGroupMember());
@@ -262,16 +289,22 @@ public class ServerFrame extends JFrame {
         deleteGroupButton.addActionListener(e -> deleteSelectedGroup());
 
         JPanel buttons = new JPanel(new GridLayout(2, 2, 6, 4));
+        UiTheme.stylePanel(buttons);
         buttons.add(addMemberButton);
         buttons.add(removeMemberButton);
         buttons.add(renameGroupButton);
         buttons.add(deleteGroupButton);
 
+        groupCountLabel.setForeground(UiTheme.PRIMARY_DARK);
+        groupCountLabel.setFont(UiTheme.UI_BOLD_FONT);
+
         JPanel bottom = new JPanel(new BorderLayout(0, 4));
+        UiTheme.stylePanel(bottom);
         bottom.add(groupCountLabel, BorderLayout.NORTH);
         bottom.add(buttons, BorderLayout.SOUTH);
 
         JPanel panel = new JPanel(new BorderLayout(0, 6));
+        UiTheme.stylePanel(panel);
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         panel.add(split, BorderLayout.CENTER);
         panel.add(bottom, BorderLayout.SOUTH);
@@ -556,6 +589,10 @@ public class ServerFrame extends JFrame {
     private void setStatus(String text, Color color) {
         statusLabel.setText(text);
         statusLabel.setForeground(color);
+        if (statusLabel.getParent() != null) {
+            statusLabel.getParent().revalidate();
+            statusLabel.getParent().repaint();
+        }
     }
 
     private void showError(String message) {
@@ -573,6 +610,8 @@ public class ServerFrame extends JFrame {
         public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                 boolean isSelected, boolean cellHasFocus) {
             super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            UiTheme.applyListCellColors(this, isSelected);
+            setFont(isSelected ? UiTheme.UI_BOLD_FONT : UiTheme.UI_FONT);
             if (value instanceof ChatServer.ClientInfo info) {
                 setText(info.getName() + "   " + info.getAddress());
                 setToolTipText("Đang kết nối từ " + info.getAddress());
@@ -592,6 +631,8 @@ public class ServerFrame extends JFrame {
         public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                 boolean isSelected, boolean cellHasFocus) {
             super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            UiTheme.applyListCellColors(this, isSelected);
+            setFont(isSelected ? UiTheme.UI_BOLD_FONT : UiTheme.UI_FONT);
             if (value instanceof ChatServer.GroupInfo info) {
                 setText(info.getName() + "  (" + info.getMemberCount() + " thành viên)");
                 setToolTipText("Người tạo: " + info.getOwner());
@@ -607,6 +648,7 @@ public class ServerFrame extends JFrame {
             } catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
                 // Dùng giao diện mặc định của Java nếu không đổi được Look and Feel.
             }
+            UiTheme.applyGlobalDefaults();
             new ServerFrame().setVisible(true);
         });
     }
