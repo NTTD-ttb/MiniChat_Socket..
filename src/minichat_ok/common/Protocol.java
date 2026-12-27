@@ -62,6 +62,9 @@ public final class Protocol {
     /** Loại dòng tin nhắn công khai. */
     public static final String TYPE_CHAT = "MSG";
 
+    /** Loại dòng gửi hình ảnh trong phòng chung. */
+    public static final String TYPE_IMAGE = "IMG";
+
     /** Loại dòng thông báo hệ thống. */
     public static final String TYPE_SYSTEM = "SYS";
 
@@ -71,11 +74,17 @@ public final class Protocol {
     /** Loại dòng tin nhắn riêng giữa hai client. */
     public static final String TYPE_PRIVATE = "PRIV";
 
+    /** Loại dòng gửi hình ảnh riêng 1-1. */
+    public static final String TYPE_PRIVATE_IMAGE = "PIMG";
+
     /** Loại dòng thông tin nhóm (Server gửi xuống khi tạo nhóm). */
     public static final String TYPE_GROUP = "GROUP";
 
     /** Loại dòng tin nhắn trong nhóm. */
     public static final String TYPE_GROUP_MESSAGE = "GMSG";
+
+    /** Loại dòng gửi hình ảnh trong nhóm. */
+    public static final String TYPE_GROUP_IMAGE = "GIMG";
 
     /** Loại dòng yêu cầu tạo nhóm (Client gửi lên). */
     public static final String TYPE_GROUP_CREATE = "GROUP_CREATE";
@@ -218,6 +227,12 @@ public final class Protocol {
     /** Độ dài tối đa của nội dung một tin nhắn (ký tự). */
     public static final int MAX_MESSAGE_LENGTH = 4000;
 
+    /** Dung lượng tối đa của một hình ảnh gửi qua socket (2 MB). */
+    public static final int MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+    /** Độ dài tối đa của tên tệp hình ảnh. */
+    public static final int MAX_IMAGE_NAME_LENGTH = 100;
+
     private Protocol() {
         // Lớp tiện ích: không cho phép khởi tạo.
     }
@@ -298,6 +313,75 @@ public final class Protocol {
     public static String serverPrivateMessage(String senderName, String targetName, String text) {
         return TYPE_PRIVATE + SEPARATOR + sanitize(senderName) + SEPARATOR
                 + sanitize(targetName) + SEPARATOR + sanitize(text);
+    }
+
+    /**
+     * Tạo dòng gửi hình ảnh trong phòng chung (Client gửi lên Server).
+     *
+     * @param fileName tên tệp ảnh
+     * @param base64   dữ liệu ảnh mã hóa Base64
+     * @return dòng dạng {@code IMG|anh.png|<base64>}
+     */
+    public static String imageMessage(String fileName, String base64) {
+        return TYPE_IMAGE + SEPARATOR + sanitizeFileName(fileName) + SEPARATOR + sanitize(base64);
+    }
+
+    /**
+     * Tạo dòng hình ảnh phòng chung phía Server phát xuống tất cả client.
+     */
+    public static String serverImageMessage(String senderName, String fileName, String base64) {
+        return TYPE_IMAGE + SEPARATOR + sanitize(senderName) + SEPARATOR
+                + sanitizeFileName(fileName) + SEPARATOR + sanitize(base64);
+    }
+
+    /**
+     * Tạo dòng gửi hình ảnh riêng 1-1 (Client gửi lên Server).
+     */
+    public static String privateImageMessage(String targetName, String fileName, String base64) {
+        return TYPE_PRIVATE_IMAGE + SEPARATOR + sanitize(targetName) + SEPARATOR
+                + sanitizeFileName(fileName) + SEPARATOR + sanitize(base64);
+    }
+
+    /**
+     * Tạo dòng hình ảnh riêng phía Server gửi xuống cho người gửi và người nhận.
+     */
+    public static String serverPrivateImageMessage(String senderName, String targetName,
+            String fileName, String base64) {
+        return TYPE_PRIVATE_IMAGE + SEPARATOR + sanitize(senderName) + SEPARATOR
+                + sanitize(targetName) + SEPARATOR + sanitizeFileName(fileName)
+                + SEPARATOR + sanitize(base64);
+    }
+
+    /**
+     * Tạo dòng gửi hình ảnh trong nhóm (Client gửi lên Server).
+     */
+    public static String groupImageMessage(String groupId, String fileName, String base64) {
+        return TYPE_GROUP_IMAGE + SEPARATOR + sanitize(groupId) + SEPARATOR
+                + sanitizeFileName(fileName) + SEPARATOR + sanitize(base64);
+    }
+
+    /**
+     * Tạo dòng hình ảnh nhóm phía Server gửi xuống cho các thành viên nhóm.
+     */
+    public static String serverGroupImageMessage(String groupId, String senderName,
+            String fileName, String base64) {
+        return TYPE_GROUP_IMAGE + SEPARATOR + sanitize(groupId) + SEPARATOR
+                + sanitize(senderName) + SEPARATOR + sanitizeFileName(fileName)
+                + SEPARATOR + sanitize(base64);
+    }
+
+    /**
+     * Làm sạch tên tệp ảnh để không chứa dấu phân cách giao thức hay ký tự đường dẫn.
+     */
+    public static String sanitizeFileName(String fileName) {
+        String cleaned = sanitize(fileName).replace('|', '_').replace('/', '_').replace('\\', '_').trim();
+        if (cleaned.isEmpty()) {
+            return "image.png";
+        }
+        if (cleaned.length() > MAX_IMAGE_NAME_LENGTH) {
+            return cleaned.substring(0, MAX_IMAGE_NAME_LENGTH);
+        }
+        return cleaned;
     }
 
     /**

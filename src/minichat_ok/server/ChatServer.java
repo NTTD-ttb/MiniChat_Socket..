@@ -728,6 +728,41 @@ public class ChatServer {
     }
 
     /**
+     * Gửi hình ảnh riêng 1-1 từ {@code senderName} tới {@code targetName}.
+     */
+    void sendPrivateImage(String senderName, String targetName, String fileName,
+            String base64, int byteCount) {
+        String target = (targetName != null) ? targetName.trim() : "";
+        if (target.isEmpty()) {
+            sendError(senderName, Protocol.ERROR_BAD_REQUEST, "Thiếu tên người nhận.");
+            return;
+        }
+        if (target.equals(senderName)) {
+            sendError(senderName, Protocol.ERROR_SELF_TARGET, "Không thể gửi ảnh riêng cho chính mình.");
+            return;
+        }
+
+        ClientHandler sender = clientsByName.get(senderName);
+        ClientHandler receiver = clientsByName.get(target);
+        if (sender == null) {
+            return;
+        }
+        if (receiver == null) {
+            sendError(senderName, Protocol.ERROR_TARGET_NOT_FOUND,
+                    "Không tìm thấy người nhận " + target + " (có thể đã ngắt kết nối).");
+            return;
+        }
+
+        String line = Protocol.serverPrivateImageMessage(senderName, target, fileName, base64);
+        synchronized (broadcastLock) {
+            sender.sendLine(line);
+            receiver.sendLine(line);
+        }
+        log("[Ảnh riêng] " + senderName + " -> " + target + ": " + fileName
+                + " (" + formatSizeKb(byteCount) + ")");
+    }
+
+    /**
      * Tạo nhóm mới với người tạo và danh sách thành viên được mời (tên mặc định).
      *
      * @param creatorName tên người tạo nhóm
@@ -1268,6 +1303,38 @@ public class ChatServer {
     }
 
     /**
+     * Gửi hình ảnh của một thành viên tới tất cả thành viên của nhóm.
+     */
+    void sendGroupImage(String senderName, String groupId, String fileName,
+            String base64, int byteCount) {
+        String id = (groupId != null) ? groupId.trim() : "";
+        if (id.isEmpty()) {
+            sendError(senderName, Protocol.ERROR_BAD_REQUEST, "Thiếu mã nhóm.");
+            return;
+        }
+
+        Group group = groups.get(id);
+        if (group == null) {
+            sendError(senderName, Protocol.ERROR_GROUP_NOT_FOUND, "Nhóm " + id + " không tồn tại.");
+            return;
+        }
+        if (!group.contains(senderName)) {
+            sendError(senderName, Protocol.ERROR_NOT_MEMBER,
+                    "Bạn không phải thành viên nhóm " + labelOf(group) + ".");
+            return;
+        }
+
+        String line = Protocol.serverGroupImageMessage(id, senderName, fileName, base64);
+        synchronized (broadcastLock) {
+            for (String member : group.snapshotMembers()) {
+                sendLineTo(member, line);
+            }
+        }
+        log("[Ảnh nhóm " + labelOf(group) + "] " + senderName + ": " + fileName
+                + " (" + formatSizeKb(byteCount) + ")");
+    }
+
+    /**
      * Cho một client chủ động rời nhóm.
      *
      * @param senderName tên client
@@ -1429,6 +1496,18 @@ public class ChatServer {
      */
     void broadcastPublicMessage(String senderName, String text) {
         broadcastLine(Protocol.serverChatMessage(senderName, text));
+    }
+
+    /**
+     * Phát một hình ảnh công khai tới tất cả client đang kết nối (kể cả người gửi).
+     */
+    void broadcastPublicImage(String senderName, String fileName, String base64, int byteCount) {
+        log("[Ảnh] " + senderName + ": " + fileName + " (" + formatSizeKb(byteCount) + ")");
+        broadcastLine(Protocol.serverImageMessage(senderName, fileName, base64));
+    }
+
+    private static String formatSizeKb(int byteCount) {
+        return Math.max(1, (byteCount + 1023) / 1024) + " KB";
     }
 
     /**

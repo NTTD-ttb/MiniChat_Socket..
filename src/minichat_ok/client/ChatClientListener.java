@@ -26,6 +26,41 @@ public interface ChatClientListener {
     }
 
     /**
+     * Nhận hình ảnh trong phòng chung (kể cả bản echo của chính mình).
+     *
+     * @param sender    tên người gửi
+     * @param fileName  tên tệp ảnh
+     * @param imageData dữ liệu byte của ảnh
+     */
+    default void onChatImage(String sender, String fileName, byte[] imageData) {
+        // Không quan tâm.
+    }
+
+    /**
+     * Nhận hình ảnh riêng 1-1.
+     *
+     * @param sender    tên người gửi
+     * @param target    tên người nhận
+     * @param fileName  tên tệp ảnh
+     * @param imageData dữ liệu byte của ảnh
+     */
+    default void onPrivateImage(String sender, String target, String fileName, byte[] imageData) {
+        // Không quan tâm.
+    }
+
+    /**
+     * Nhận hình ảnh trong nhóm.
+     *
+     * @param groupId   mã nhóm
+     * @param sender    tên người gửi
+     * @param fileName  tên tệp ảnh
+     * @param imageData dữ liệu byte của ảnh
+     */
+    default void onGroupImage(String groupId, String sender, String fileName, byte[] imageData) {
+        // Không quan tâm.
+    }
+
+    /**
      * Nhận thông báo hệ thống (tham gia/rời phòng, server dừng...).
      *
      * @param message nội dung thông báo

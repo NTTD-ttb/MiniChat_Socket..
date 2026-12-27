@@ -2,13 +2,23 @@ package minichat_ok.ui;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.Image;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -17,9 +27,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -29,13 +43,18 @@ import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JTextPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.WindowConstants;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 
 import minichat_ok.client.ChatClient;
 import minichat_ok.client.ChatClientListener;
@@ -57,6 +76,8 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private static final String DEFAULT_HOST = "127.0.0.1";
     private static final int DEFAULT_PORT = 5000;
     private static final int MAX_HISTORY_LINES = 300;
+    private static final int THUMB_MAX_WIDTH = 280;
+    private static final int THUMB_MAX_HEIGHT = 210;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final Color COLOR_OK = new Color(0, 128, 0);
     private static final Color COLOR_ERROR = new Color(180, 0, 0);
@@ -75,18 +96,20 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private final JTabbedPane tabs = new JTabbedPane();
 
     // --- Tab phòng chung ---
-    private final JTextArea chatArea = new JTextArea();
+    private final JTextPane chatArea = createChatPane();
     private final JTextField inputField = new JTextField();
+    private final JButton imageButton = new JButton("Gửi ảnh");
     private final JButton sendButton = new JButton("Gửi");
 
     // --- Tab chat riêng ---
     private final DefaultListModel<String> onlineModel = new DefaultListModel<>();
     private final JList<String> onlineList = new JList<>(onlineModel);
     private final JLabel privateHeader = new JLabel("Chọn một client ở danh sách bên trái");
-    private final JTextArea privateArea = new JTextArea();
+    private final JTextPane privateArea = createChatPane();
     private final JTextField privateInput = new JTextField();
+    private final JButton privateImageButton = new JButton("Gửi ảnh");
     private final JButton privateSendButton = new JButton("Gửi riêng");
-    private final transient Map<String, List<String>> privateHistory = new LinkedHashMap<>();
+    private final transient Map<String, List<ChatEntry>> privateHistory = new LinkedHashMap<>();
     private final transient Map<String, Integer> privateUnread = new LinkedHashMap<>();
     private final transient Set<String> onlineUsers = new LinkedHashSet<>();
     private String currentPrivateTarget;
@@ -100,8 +123,9 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private final JList<JoinRequestItem> joinRequestList = new JList<>(joinRequestModel);
     private final JTabbedPane groupSideTabs = new JTabbedPane();
     private final JLabel groupHeader = new JLabel("Chưa có nhóm nào");
-    private final JTextArea groupArea = new JTextArea();
+    private final JTextPane groupArea = createChatPane();
     private final JTextField groupInput = new JTextField();
+    private final JButton groupImageButton = new JButton("Gửi ảnh");
     private final JButton groupSendButton = new JButton("Gửi nhóm");
     private final JButton createGroupButton = new JButton("Tạo nhóm");
     private final JButton leaveGroupButton = new JButton("Rời nhóm");
@@ -114,7 +138,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private final JButton deleteGroupButton = new JButton("Xóa nhóm");
     private final transient Map<String, Set<String>> groupMembers = new LinkedHashMap<>();
     private final transient Set<String> announcedGroups = new LinkedHashSet<>();
-    private final transient Map<String, List<String>> groupHistory = new LinkedHashMap<>();
+    private final transient Map<String, List<ChatEntry>> groupHistory = new LinkedHashMap<>();
     private final transient Map<String, Integer> groupUnread = new LinkedHashMap<>();
     /** Ảnh chụp mới nhất của toàn bộ nhóm (server gửi qua {@code GALL}/{@code GALL_END}). */
     private final transient Map<String, GroupSummary> allGroups = new LinkedHashMap<>();
@@ -131,10 +155,41 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private volatile boolean serverStopping;
     private int privateTabIndex;
     private int groupTabIndex;
+    private File lastImageDirectory;
 
     public ClientFrame() {
         super("MiniChat - Client");
         initComponents();
+    }
+
+    /**
+     * Một mục trong lịch sử hội thoại (có thể là dòng chữ hoặc hình ảnh kèm chú thích).
+     */
+    private static final class ChatEntry {
+
+        private final String text;
+        private final String fileName;
+        private final byte[] imageData;
+        private final ImageIcon thumbnail;
+
+        private ChatEntry(String text, String fileName, byte[] imageData, ImageIcon thumbnail) {
+            this.text = text;
+            this.fileName = fileName;
+            this.imageData = imageData;
+            this.thumbnail = thumbnail;
+        }
+
+        static ChatEntry text(String text) {
+            return new ChatEntry(text, null, null, null);
+        }
+
+        static ChatEntry image(String caption, String fileName, byte[] imageData) {
+            ImageIcon thumb = buildThumbnail(imageData);
+            if (thumb == null) {
+                return text(caption + " [Không đọc được định dạng ảnh]");
+            }
+            return new ChatEntry(caption, fileName, imageData, thumb);
+        }
     }
 
     /**
@@ -249,6 +304,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         logoutButton.addActionListener(e -> disconnectFromServer());
         usernameField.addActionListener(e -> passwordField.requestFocusInWindow());
         passwordField.addActionListener(e -> loginToServer());
+        imageButton.addActionListener(e -> sendLobbyImage());
         sendButton.addActionListener(e -> sendMessage());
         inputField.addActionListener(e -> sendMessage());
 
@@ -272,18 +328,18 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
-        chatArea.setEditable(false);
-        chatArea.setLineWrap(true);
-        chatArea.setWrapStyleWord(true);
-        chatArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         JScrollPane scrollPane = new JScrollPane(chatArea);
         scrollPane.setBorder(BorderFactory.createTitledBorder("Tin nhắn phòng chung"));
         panel.add(scrollPane, BorderLayout.CENTER);
 
+        JPanel actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        actionButtons.add(imageButton);
+        actionButtons.add(sendButton);
+
         JPanel inputPanel = new JPanel(new BorderLayout(8, 0));
         inputPanel.add(new JLabel("Nội dung:"), BorderLayout.WEST);
         inputPanel.add(inputField, BorderLayout.CENTER);
-        inputPanel.add(sendButton, BorderLayout.EAST);
+        inputPanel.add(actionButtons, BorderLayout.EAST);
         panel.add(inputPanel, BorderLayout.SOUTH);
         return panel;
     }
@@ -306,18 +362,18 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         usersPanel.add(usersScroll, BorderLayout.CENTER);
         usersPanel.setPreferredSize(new Dimension(210, 0));
 
-        privateArea.setEditable(false);
-        privateArea.setLineWrap(true);
-        privateArea.setWrapStyleWord(true);
-        privateArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         privateHeader.setBorder(BorderFactory.createEmptyBorder(2, 4, 6, 4));
         JScrollPane privateScroll = new JScrollPane(privateArea);
         privateScroll.setBorder(BorderFactory.createTitledBorder("Tin nhắn riêng"));
 
+        JPanel privateButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        privateButtons.add(privateImageButton);
+        privateButtons.add(privateSendButton);
+
         JPanel privateInputPanel = new JPanel(new BorderLayout(8, 0));
         privateInputPanel.add(new JLabel("Nhắn riêng:"), BorderLayout.WEST);
         privateInputPanel.add(privateInput, BorderLayout.CENTER);
-        privateInputPanel.add(privateSendButton, BorderLayout.EAST);
+        privateInputPanel.add(privateButtons, BorderLayout.EAST);
 
         JPanel right = new JPanel(new BorderLayout(0, 8));
         right.add(privateHeader, BorderLayout.NORTH);
@@ -329,6 +385,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         split.setDividerLocation(210);
         panel.add(split, BorderLayout.CENTER);
 
+        privateImageButton.addActionListener(e -> sendPrivateImageAction());
         privateSendButton.addActionListener(e -> sendPrivateMessage());
         privateInput.addActionListener(e -> sendPrivateMessage());
         return panel;
@@ -351,18 +408,18 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             }
         });
 
-        groupArea.setEditable(false);
-        groupArea.setLineWrap(true);
-        groupArea.setWrapStyleWord(true);
-        groupArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         groupHeader.setBorder(BorderFactory.createEmptyBorder(2, 4, 6, 4));
         JScrollPane groupChatScroll = new JScrollPane(groupArea);
         groupChatScroll.setBorder(BorderFactory.createTitledBorder("Tin nhắn nhóm"));
 
+        JPanel groupActionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        groupActionButtons.add(groupImageButton);
+        groupActionButtons.add(groupSendButton);
+
         JPanel groupInputPanel = new JPanel(new BorderLayout(8, 0));
         groupInputPanel.add(new JLabel("Nhắn nhóm:"), BorderLayout.WEST);
         groupInputPanel.add(groupInput, BorderLayout.CENTER);
-        groupInputPanel.add(groupSendButton, BorderLayout.EAST);
+        groupInputPanel.add(groupActionButtons, BorderLayout.EAST);
 
         JPanel right = new JPanel(new BorderLayout(0, 8));
         right.add(buildGroupHeaderSection(), BorderLayout.NORTH);
@@ -383,6 +440,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         kickMemberButton.addActionListener(e -> removeMemberFromCurrentGroup());
         renameGroupButton.addActionListener(e -> renameCurrentGroup());
         deleteGroupButton.addActionListener(e -> deleteCurrentGroup());
+        groupImageButton.addActionListener(e -> sendGroupImageAction());
         groupSendButton.addActionListener(e -> sendGroupMessage());
         groupInput.addActionListener(e -> sendGroupMessage());
         return panel;
@@ -676,6 +734,15 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     }
 
     @Override
+    public void onChatImage(String sender, String fileName, byte[] imageData) {
+        SwingUtilities.invokeLater(() -> {
+            boolean mine = sender.equals(clientName);
+            String caption = formatLine((mine ? "Tôi đã gửi ảnh: " : sender + " đã gửi ảnh: ") + fileName);
+            appendEntryToPane(chatArea, ChatEntry.image(caption, fileName, imageData));
+        });
+    }
+
+    @Override
     public void onSystemMessage(String message) {
         if (message != null && message.contains("Server đang dừng")) {
             serverStopping = true;
@@ -748,10 +815,30 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 return;
             }
             boolean mine = sender.equals(clientName);
-            String line = formatLine((mine ? "Tôi: " : sender + ": ") + text);
-            addHistoryLine(privateHistory, other, line);
+            ChatEntry entry = ChatEntry.text(formatLine((mine ? "Tôi: " : sender + ": ") + text));
+            addHistoryEntry(privateHistory, other, entry);
             if (other.equals(currentPrivateTarget)) {
-                appendToArea(privateArea, line);
+                appendEntryToPane(privateArea, entry);
+            } else {
+                privateUnread.merge(other, 1, Integer::sum);
+                updateTabTitles();
+            }
+        });
+    }
+
+    @Override
+    public void onPrivateImage(String sender, String target, String fileName, byte[] imageData) {
+        SwingUtilities.invokeLater(() -> {
+            String other = resolveOtherParty(sender, target);
+            if (other == null) {
+                return;
+            }
+            boolean mine = sender.equals(clientName);
+            String caption = formatLine((mine ? "Tôi đã gửi ảnh: " : sender + " đã gửi ảnh: ") + fileName);
+            ChatEntry entry = ChatEntry.image(caption, fileName, imageData);
+            addHistoryEntry(privateHistory, other, entry);
+            if (other.equals(currentPrivateTarget)) {
+                appendEntryToPane(privateArea, entry);
             } else {
                 privateUnread.merge(other, 1, Integer::sum);
                 updateTabTitles();
@@ -769,7 +856,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 String notice = formatLine("[Hệ thống] Bạn đã được thêm vào nhóm "
                         + groupLabel(groupId) + " (" + members.size() + " thành viên): "
                         + String.join(", ", members));
-                addHistoryLine(groupHistory, groupId, notice);
+                addHistoryEntry(groupHistory, groupId, ChatEntry.text(notice));
             }
             if (currentGroupId == null) {
                 selectGroup(groupId);
@@ -786,10 +873,26 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     public void onGroupMessage(String groupId, String sender, String text) {
         SwingUtilities.invokeLater(() -> {
             boolean mine = sender.equals(clientName);
-            String line = formatLine((mine ? "Tôi: " : sender + ": ") + text);
-            addHistoryLine(groupHistory, groupId, line);
+            ChatEntry entry = ChatEntry.text(formatLine((mine ? "Tôi: " : sender + ": ") + text));
+            addHistoryEntry(groupHistory, groupId, entry);
             if (groupId.equals(currentGroupId)) {
-                appendToArea(groupArea, line);
+                appendEntryToPane(groupArea, entry);
+            } else {
+                groupUnread.merge(groupId, 1, Integer::sum);
+                updateTabTitles();
+            }
+        });
+    }
+
+    @Override
+    public void onGroupImage(String groupId, String sender, String fileName, byte[] imageData) {
+        SwingUtilities.invokeLater(() -> {
+            boolean mine = sender.equals(clientName);
+            String caption = formatLine((mine ? "Tôi đã gửi ảnh: " : sender + " đã gửi ảnh: ") + fileName);
+            ChatEntry entry = ChatEntry.image(caption, fileName, imageData);
+            addHistoryEntry(groupHistory, groupId, entry);
+            if (groupId.equals(currentGroupId)) {
+                appendEntryToPane(groupArea, entry);
             } else {
                 groupUnread.merge(groupId, 1, Integer::sum);
                 updateTabTitles();
@@ -805,11 +908,11 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 members.remove(name);
                 updateGroupItem(groupId, members.size());
             }
-            String line = formatLine("[Hệ thống] " + name + " " + reason + " khỏi nhóm "
-                    + groupLabel(groupId) + ".");
-            addHistoryLine(groupHistory, groupId, line);
+            ChatEntry entry = ChatEntry.text(formatLine("[Hệ thống] " + name + " " + reason
+                    + " khỏi nhóm " + groupLabel(groupId) + "."));
+            addHistoryEntry(groupHistory, groupId, entry);
             if (groupId.equals(currentGroupId)) {
-                appendToArea(groupArea, line);
+                appendEntryToPane(groupArea, entry);
                 updateGroupHeader();
             }
         });
@@ -864,9 +967,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                             : "Yêu cầu vào nhóm " + displayName + " đã bị từ chối.");
             String line = formatLine("[Hệ thống] " + text);
             if (groupId != null && !groupId.isBlank()) {
-                addHistoryLine(groupHistory, groupId, line);
+                ChatEntry entry = ChatEntry.text(line);
+                addHistoryEntry(groupHistory, groupId, entry);
                 if (groupId.equals(currentGroupId)) {
-                    appendToArea(groupArea, line);
+                    appendEntryToPane(groupArea, entry);
                 }
             }
             appendLog("[Hệ thống] " + text);
@@ -1073,6 +1177,115 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         }
         groupInput.setText("");
         groupInput.requestFocusInWindow();
+    }
+
+    @FunctionalInterface
+    private interface ImageSendTask {
+        void send(ChatClient client, String fileName, byte[] imageData) throws IOException;
+    }
+
+    private void sendLobbyImage() {
+        ChatClient current = client;
+        if (current == null || !current.isConnected()) {
+            showError("Chưa đăng nhập tới server.");
+            return;
+        }
+        chooseImageAndSend((c, fileName, bytes) -> c.sendPublicImage(fileName, bytes));
+    }
+
+    private void sendPrivateImageAction() {
+        ChatClient current = client;
+        if (current == null || !current.isConnected()) {
+            showError("Chưa đăng nhập tới server.");
+            return;
+        }
+        String target = currentPrivateTarget;
+        if (target == null || target.isBlank()) {
+            showError("Hãy chọn một client trong danh sách bên trái để chat riêng.");
+            return;
+        }
+        if (!onlineUsers.contains(target)) {
+            showError("Client " + target + " không còn online. Hãy chọn người khác.");
+            updatePrivateInputState();
+            return;
+        }
+        chooseImageAndSend((c, fileName, bytes) -> c.sendPrivateImage(target, fileName, bytes));
+    }
+
+    private void sendGroupImageAction() {
+        ChatClient current = client;
+        if (current == null || !current.isConnected()) {
+            showError("Chưa đăng nhập tới server.");
+            return;
+        }
+        String groupId = currentGroupId;
+        if (groupId == null) {
+            showError("Hãy chọn hoặc tạo một nhóm trước.");
+            return;
+        }
+        chooseImageAndSend((c, fileName, bytes) -> c.sendGroupImage(groupId, fileName, bytes));
+    }
+
+    private void chooseImageAndSend(ImageSendTask task) {
+        ChatClient current = client;
+        if (current == null || !current.isConnected()) {
+            return;
+        }
+        JFileChooser chooser = new JFileChooser(lastImageDirectory);
+        chooser.setDialogTitle("Chọn hình ảnh để gửi (tối đa "
+                + (Protocol.MAX_IMAGE_BYTES / (1024 * 1024)) + " MB)");
+        chooser.setFileFilter(new FileNameExtensionFilter(
+                "Hình ảnh (PNG, JPG, GIF, BMP)", "png", "jpg", "jpeg", "gif", "bmp"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File selectedFile = chooser.getSelectedFile();
+        if (selectedFile == null) {
+            return;
+        }
+        lastImageDirectory = selectedFile.getParentFile();
+
+        byte[] imageBytes;
+        try {
+            if (selectedFile.length() > Protocol.MAX_IMAGE_BYTES) {
+                showError("Ảnh quá lớn (" + Math.max(1, selectedFile.length() / 1024)
+                        + " KB). Dung lượng tối đa là "
+                        + (Protocol.MAX_IMAGE_BYTES / (1024 * 1024)) + " MB.");
+                return;
+            }
+            imageBytes = Files.readAllBytes(selectedFile.toPath());
+            if (imageBytes.length == 0) {
+                showError("Tệp hình ảnh bị rỗng.");
+                return;
+            }
+            if (imageBytes.length > Protocol.MAX_IMAGE_BYTES) {
+                showError("Dung lượng ảnh vượt quá "
+                        + (Protocol.MAX_IMAGE_BYTES / (1024 * 1024)) + " MB.");
+                return;
+            }
+            if (ImageIO.read(new ByteArrayInputStream(imageBytes)) == null) {
+                showError("Tệp đã chọn không phải hình ảnh hợp lệ (hỗ trợ PNG, JPG, GIF, BMP).");
+                return;
+            }
+        } catch (IOException e) {
+            showError("Không đọc được tệp ảnh: " + e.getMessage());
+            return;
+        }
+
+        String fileName = selectedFile.getName();
+        Thread worker = new Thread(() -> {
+            try {
+                task.send(current, fileName, imageBytes);
+            } catch (IOException | RuntimeException e) {
+                String reason = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
+                SwingUtilities.invokeLater(() -> {
+                    appendLog("--- Không gửi được ảnh: " + reason + " ---");
+                    handleSendFailure(reason);
+                });
+            }
+        }, "client-send-image");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /**
@@ -1564,6 +1777,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         boolean canSend = connected && currentPrivateTarget != null
                 && onlineUsers.contains(currentPrivateTarget);
         privateInput.setEnabled(canSend);
+        privateImageButton.setEnabled(canSend);
         privateSendButton.setEnabled(canSend);
     }
 
@@ -1615,6 +1829,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         boolean connected = client != null && client.isConnected();
         boolean canSend = connected && currentGroupId != null;
         groupInput.setEnabled(canSend);
+        groupImageButton.setEnabled(canSend);
         groupSendButton.setEnabled(canSend);
     }
 
@@ -1633,6 +1848,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         registerButton.setEnabled(editable);
         logoutButton.setEnabled(connected && !connecting);
         inputField.setEnabled(connected);
+        imageButton.setEnabled(connected);
         sendButton.setEnabled(connected);
         createGroupButton.setEnabled(connected);
         leaveGroupButton.setEnabled(connected && currentGroupId != null);
@@ -1697,9 +1913,9 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return sender;
     }
 
-    private static void addHistoryLine(Map<String, List<String>> histories, String key, String line) {
-        List<String> history = histories.computeIfAbsent(key, k -> new ArrayList<>());
-        history.add(line);
+    private static void addHistoryEntry(Map<String, List<ChatEntry>> histories, String key, ChatEntry entry) {
+        List<ChatEntry> history = histories.computeIfAbsent(key, k -> new ArrayList<>());
+        history.add(entry);
         while (history.size() > MAX_HISTORY_LINES) {
             history.remove(0);
         }
@@ -1709,18 +1925,141 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return "[" + LocalTime.now().format(TIME_FORMAT) + "] " + message;
     }
 
-    private static void renderHistory(JTextArea area, List<String> history) {
+    private static JTextPane createChatPane() {
+        JTextPane pane = new JTextPane();
+        pane.setEditable(false);
+        pane.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        return pane;
+    }
+
+    private void renderHistory(JTextPane pane, List<ChatEntry> history) {
+        pane.setText("");
         if (history == null || history.isEmpty()) {
-            area.setText("");
-        } else {
-            area.setText(String.join(System.lineSeparator(), history) + System.lineSeparator());
-            area.setCaretPosition(area.getDocument().getLength());
+            return;
+        }
+        for (ChatEntry entry : history) {
+            appendEntryToPane(pane, entry);
         }
     }
 
-    private static void appendToArea(JTextArea area, String line) {
-        area.append(line + System.lineSeparator());
-        area.setCaretPosition(area.getDocument().getLength());
+    private void appendEntryToPane(JTextPane pane, ChatEntry entry) {
+        StyledDocument doc = pane.getStyledDocument();
+        SimpleAttributeSet attrs = new SimpleAttributeSet();
+        StyleConstants.setFontFamily(attrs, Font.MONOSPACED);
+        StyleConstants.setFontSize(attrs, 13);
+        try {
+            if (entry.thumbnail == null) {
+                doc.insertString(doc.getLength(), entry.text + System.lineSeparator(), attrs);
+            } else {
+                doc.insertString(doc.getLength(), entry.text + System.lineSeparator(), attrs);
+                pane.setCaretPosition(doc.getLength());
+                JLabel imgLabel = new JLabel(entry.thumbnail);
+                imgLabel.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(new Color(200, 200, 200)),
+                        BorderFactory.createEmptyBorder(2, 2, 2, 2)));
+                imgLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                imgLabel.setToolTipText("Bấm để xem ảnh lớn hoặc lưu ảnh: " + entry.fileName);
+                imgLabel.addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mouseClicked(MouseEvent e) {
+                        showImagePreviewDialog(entry.fileName, entry.imageData);
+                    }
+                });
+                pane.insertComponent(imgLabel);
+                doc.insertString(doc.getLength(), System.lineSeparator(), attrs);
+            }
+            pane.setCaretPosition(doc.getLength());
+        } catch (BadLocationException ignored) {
+            // Không xảy ra vì luôn chèn tại doc.getLength().
+        }
+    }
+
+    private static ImageIcon buildThumbnail(byte[] imageData) {
+        if (imageData == null || imageData.length == 0) {
+            return null;
+        }
+        try {
+            BufferedImage original = ImageIO.read(new ByteArrayInputStream(imageData));
+            if (original == null) {
+                return null;
+            }
+            int w = original.getWidth();
+            int h = original.getHeight();
+            double scale = Math.min(1.0, Math.min((double) THUMB_MAX_WIDTH / w, (double) THUMB_MAX_HEIGHT / h));
+            int targetW = Math.max(1, (int) Math.round(w * scale));
+            int targetH = Math.max(1, (int) Math.round(h * scale));
+            if (scale >= 1.0) {
+                return new ImageIcon(original);
+            }
+            BufferedImage scaled = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = scaled.createGraphics();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.drawImage(original, 0, 0, targetW, targetH, null);
+            g2.dispose();
+            return new ImageIcon(scaled);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private void showImagePreviewDialog(String fileName, byte[] imageData) {
+        if (imageData == null || imageData.length == 0) {
+            return;
+        }
+        BufferedImage img;
+        try {
+            img = ImageIO.read(new ByteArrayInputStream(imageData));
+        } catch (IOException e) {
+            showError("Không đọc được dữ liệu ảnh: " + e.getMessage());
+            return;
+        }
+        if (img == null) {
+            showError("Không thể hiển thị hình ảnh này.");
+            return;
+        }
+
+        double scale = Math.min(1.0, Math.min(840.0 / img.getWidth(), 600.0 / img.getHeight()));
+        Image displayImg = (scale < 1.0)
+                ? img.getScaledInstance(Math.max(1, (int) Math.round(img.getWidth() * scale)),
+                        Math.max(1, (int) Math.round(img.getHeight() * scale)), Image.SCALE_SMOOTH)
+                : img;
+
+        JDialog dialog = new JDialog(this, "Xem ảnh - " + fileName, true);
+        dialog.setLayout(new BorderLayout(8, 8));
+        JLabel preview = new JLabel(new ImageIcon(displayImg));
+        preview.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        dialog.add(new JScrollPane(preview), BorderLayout.CENTER);
+
+        JButton saveBtn = new JButton("Lưu ảnh...");
+        saveBtn.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser(lastImageDirectory);
+            chooser.setSelectedFile(new File(fileName));
+            if (chooser.showSaveDialog(dialog) == JFileChooser.APPROVE_OPTION) {
+                File outFile = chooser.getSelectedFile();
+                if (outFile != null) {
+                    lastImageDirectory = outFile.getParentFile();
+                    try {
+                        Files.write(outFile.toPath(), imageData);
+                        JOptionPane.showMessageDialog(dialog,
+                                "Đã lưu ảnh vào " + outFile.getAbsolutePath(),
+                                "Lưu thành công", JOptionPane.INFORMATION_MESSAGE);
+                    } catch (IOException ex) {
+                        showError("Không lưu được ảnh: " + ex.getMessage());
+                    }
+                }
+            }
+        });
+        JButton closeBtn = new JButton("Đóng");
+        closeBtn.addActionListener(e -> dialog.dispose());
+
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        btnPanel.add(saveBtn);
+        btnPanel.add(closeBtn);
+        dialog.add(btnPanel, BorderLayout.SOUTH);
+
+        dialog.pack();
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
     }
 
     /**
@@ -1757,17 +2096,12 @@ public class ClientFrame extends JFrame implements ChatClientListener {
      * Ghi nhật ký vào tab phòng chung, an toàn với Swing: luôn thực hiện trên EDT.
      */
     private void appendLog(String message) {
-        String line = formatLine(message) + System.lineSeparator();
+        ChatEntry entry = ChatEntry.text(formatLine(message));
         if (SwingUtilities.isEventDispatchThread()) {
-            appendLogOnEdt(line);
+            appendEntryToPane(chatArea, entry);
         } else {
-            SwingUtilities.invokeLater(() -> appendLogOnEdt(line));
+            SwingUtilities.invokeLater(() -> appendEntryToPane(chatArea, entry));
         }
-    }
-
-    private void appendLogOnEdt(String line) {
-        chatArea.append(line);
-        chatArea.setCaretPosition(chatArea.getDocument().getLength());
     }
 
     private void setStatus(String text, Color color) {

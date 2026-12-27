@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -352,6 +353,15 @@ public class ChatClient {
                     listener.onChatMessage("Server", parts[1]);
                 }
             }
+            case Protocol.TYPE_IMAGE -> {
+                String[] parts = Protocol.fields(line, 4);
+                if (parts.length >= 4) {
+                    byte[] bytes = decodeImageQuietly(parts[3]);
+                    if (bytes != null) {
+                        listener.onChatImage(parts[1], parts[2], bytes);
+                    }
+                }
+            }
             case Protocol.TYPE_JOIN_OK -> {
                 String name = Protocol.payload(line).trim();
                 if (!name.isEmpty()) {
@@ -396,6 +406,15 @@ public class ChatClient {
                     listener.onSystemMessage("Dòng PRIV không hợp lệ: " + line);
                 }
             }
+            case Protocol.TYPE_PRIVATE_IMAGE -> {
+                String[] parts = Protocol.fields(line, 5);
+                if (parts.length >= 5) {
+                    byte[] bytes = decodeImageQuietly(parts[4]);
+                    if (bytes != null) {
+                        listener.onPrivateImage(parts[1], parts[2], parts[3], bytes);
+                    }
+                }
+            }
             case Protocol.TYPE_GROUP -> {
                 String[] parts = Protocol.fields(line);
                 if (parts.length >= 3 && !parts[1].trim().isEmpty()) {
@@ -410,6 +429,15 @@ public class ChatClient {
                     listener.onGroupMessage(parts[1], parts[2], parts[3]);
                 } else {
                     listener.onSystemMessage("Dòng GMSG không hợp lệ: " + line);
+                }
+            }
+            case Protocol.TYPE_GROUP_IMAGE -> {
+                String[] parts = Protocol.fields(line, 5);
+                if (parts.length >= 5) {
+                    byte[] bytes = decodeImageQuietly(parts[4]);
+                    if (bytes != null) {
+                        listener.onGroupImage(parts[1], parts[2], parts[3], bytes);
+                    }
                 }
             }
             case Protocol.TYPE_GROUP_LEFT -> {
@@ -505,6 +533,56 @@ public class ChatClient {
             throw new IllegalArgumentException("Chưa chọn người nhận tin riêng.");
         }
         sendLine(Protocol.privateMessage(targetName.trim(), validateMessage(message, "tin nhắn riêng")));
+    }
+
+    /**
+     * Gửi hình ảnh tới phòng chung.
+     */
+    public void sendPublicImage(String fileName, byte[] imageData) throws IOException {
+        String encoded = encodeImage(fileName, imageData);
+        sendLine(Protocol.imageMessage(fileName, encoded));
+    }
+
+    /**
+     * Gửi hình ảnh riêng 1-1 tới một client đang online.
+     */
+    public void sendPrivateImage(String targetName, String fileName, byte[] imageData) throws IOException {
+        if (targetName == null || targetName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Chưa chọn người nhận hình ảnh.");
+        }
+        String encoded = encodeImage(fileName, imageData);
+        sendLine(Protocol.privateImageMessage(targetName.trim(), fileName, encoded));
+    }
+
+    /**
+     * Gửi hình ảnh tới tất cả thành viên của một nhóm.
+     */
+    public void sendGroupImage(String groupId, String fileName, byte[] imageData) throws IOException {
+        String encoded = encodeImage(fileName, imageData);
+        sendLine(Protocol.groupImageMessage(requireGroupId(groupId), fileName, encoded));
+    }
+
+    private static String encodeImage(String fileName, byte[] imageData) {
+        if (imageData == null || imageData.length == 0) {
+            throw new IllegalArgumentException("Tệp hình ảnh bị rỗng.");
+        }
+        if (imageData.length > Protocol.MAX_IMAGE_BYTES) {
+            throw new IllegalArgumentException("Hình ảnh quá lớn. Dung lượng tối đa là "
+                    + (Protocol.MAX_IMAGE_BYTES / (1024 * 1024)) + " MB.");
+        }
+        return Base64.getEncoder().encodeToString(imageData);
+    }
+
+    private static byte[] decodeImageQuietly(String base64) {
+        if (base64 == null || base64.isBlank()) {
+            return null;
+        }
+        try {
+            byte[] decoded = Base64.getDecoder().decode(base64.trim());
+            return (decoded.length > 0 && decoded.length <= Protocol.MAX_IMAGE_BYTES) ? decoded : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**

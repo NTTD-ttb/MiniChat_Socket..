@@ -8,6 +8,7 @@ import java.io.PrintWriter;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.function.Consumer;
 
 import minichat_ok.common.Protocol;
@@ -163,8 +164,11 @@ public class ClientHandler implements Runnable {
         String type = Protocol.typeOf(trimmed);
         switch (type) {
             case Protocol.TYPE_CHAT -> handlePublicText(Protocol.clientChatText(trimmed).trim());
+            case Protocol.TYPE_IMAGE -> handlePublicImage(trimmed);
             case Protocol.TYPE_PRIVATE -> handlePrivateMessage(trimmed);
+            case Protocol.TYPE_PRIVATE_IMAGE -> handlePrivateImage(trimmed);
             case Protocol.TYPE_GROUP_MESSAGE -> handleGroupMessage(trimmed);
+            case Protocol.TYPE_GROUP_IMAGE -> handleGroupImage(trimmed);
             case Protocol.TYPE_GROUP_CREATE -> handleGroupCreate(trimmed);
             case Protocol.TYPE_GROUP_LEAVE -> handleGroupLeave(trimmed);
             case Protocol.TYPE_GROUP_JOIN -> handleGroupJoin(trimmed);
@@ -231,6 +235,88 @@ public class ClientHandler implements Runnable {
         }
         log("Nhận từ " + clientName + ": " + text);
         server.broadcastPublicMessage(clientName, text);
+    }
+
+    private void handlePublicImage(String line) {
+        String[] parts = Protocol.fields(line, 3);
+        if (parts.length < 3) {
+            sendError(Protocol.ERROR_BAD_REQUEST, "Lệnh gửi ảnh phải có dạng IMG|ten-tep|du-lieu.");
+            return;
+        }
+        String fileName = Protocol.sanitizeFileName(parts[1]);
+        String base64 = parts[2].trim();
+        int byteCount = validateBase64Image(base64);
+        if (byteCount < 0) {
+            return;
+        }
+        server.broadcastPublicImage(clientName, fileName, base64, byteCount);
+    }
+
+    private void handlePrivateImage(String line) {
+        String[] parts = Protocol.fields(line, 4);
+        if (parts.length < 4) {
+            sendError(Protocol.ERROR_BAD_REQUEST,
+                    "Lệnh gửi ảnh riêng phải có dạng PIMG|nguoi-nhan|ten-tep|du-lieu.");
+            return;
+        }
+        String target = parts[1].trim();
+        String fileName = Protocol.sanitizeFileName(parts[2]);
+        String base64 = parts[3].trim();
+        if (target.isEmpty()) {
+            sendError(Protocol.ERROR_BAD_REQUEST, "Thiếu tên người nhận.");
+            return;
+        }
+        int byteCount = validateBase64Image(base64);
+        if (byteCount < 0) {
+            return;
+        }
+        server.sendPrivateImage(clientName, target, fileName, base64, byteCount);
+    }
+
+    private void handleGroupImage(String line) {
+        String[] parts = Protocol.fields(line, 4);
+        if (parts.length < 4) {
+            sendError(Protocol.ERROR_BAD_REQUEST,
+                    "Lệnh gửi ảnh nhóm phải có dạng GIMG|ma-nhom|ten-tep|du-lieu.");
+            return;
+        }
+        String groupId = parts[1].trim();
+        String fileName = Protocol.sanitizeFileName(parts[2]);
+        String base64 = parts[3].trim();
+        if (groupId.isEmpty()) {
+            sendError(Protocol.ERROR_BAD_REQUEST, "Thiếu mã nhóm.");
+            return;
+        }
+        int byteCount = validateBase64Image(base64);
+        if (byteCount < 0) {
+            return;
+        }
+        server.sendGroupImage(clientName, groupId, fileName, base64, byteCount);
+    }
+
+    private int validateBase64Image(String base64) {
+        if (base64 == null || base64.isEmpty()) {
+            sendError(Protocol.ERROR_BAD_REQUEST, "Dữ liệu hình ảnh bị trống.");
+            return -1;
+        }
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(base64);
+        } catch (IllegalArgumentException e) {
+            sendError(Protocol.ERROR_BAD_REQUEST, "Dữ liệu hình ảnh Base64 không hợp lệ.");
+            return -1;
+        }
+        if (decoded.length == 0) {
+            sendError(Protocol.ERROR_BAD_REQUEST, "Tệp hình ảnh rỗng.");
+            return -1;
+        }
+        if (decoded.length > Protocol.MAX_IMAGE_BYTES) {
+            sendError(Protocol.ERROR_MESSAGE_TOO_LONG,
+                    "Hình ảnh quá lớn. Dung lượng tối đa là "
+                            + (Protocol.MAX_IMAGE_BYTES / (1024 * 1024)) + " MB.");
+            return -1;
+        }
+        return decoded.length;
     }
 
     private void handlePrivateMessage(String line) {
