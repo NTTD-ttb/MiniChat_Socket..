@@ -1,15 +1,20 @@
 package minichat_ok.server;
 
+// Đọc/ghi văn bản theo từng dòng vào tệp (BufferedReader, BufferedWriter) và xử lý lỗi vào/ra (IOException)
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
+// Bảng mã UTF-8 để giữ nguyên dấu tiếng Việt khi đọc/ghi tệp
 import java.nio.charset.StandardCharsets;
+// Làm việc với đường dẫn và tệp hiện đại trong JDK (tạo tệp, tạo thư mục data/, ghi nối thêm dòng mới)
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+// Map lưu cặp (tài khoản -> mật khẩu) trong bộ nhớ RAM để tra cứu nhanh
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+// Hằng số giới hạn độ dài tên đăng nhập và mật khẩu từ lớp Protocol dùng chung
 import minichat_ok.common.Protocol;
 
 /**
@@ -40,14 +45,17 @@ public final class UserStore {
     public synchronized void reload() {
         accounts.clear();
         try {
+            // Đảm bảo thư mục data/ và tệp users.txt đã tồn tại trước khi đọc.
             ensureFileExists();
             try (BufferedReader reader = Files.newBufferedReader(filePath, StandardCharsets.UTF_8)) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     String trimmed = line.trim();
+                    // Bỏ qua dòng trống hoặc dòng chú thích bắt đầu bằng '#'.
                     if (trimmed.isEmpty() || trimmed.startsWith("#")) {
                         continue;
                     }
+                    // Tách ở dấu '|' đầu tiên: bên trái là username, bên phải là password.
                     int sep = trimmed.indexOf('|');
                     if (sep <= 0) {
                         continue;
@@ -75,6 +83,7 @@ public final class UserStore {
         String username = (rawUsername != null) ? rawUsername.trim() : "";
         String password = (rawPassword != null) ? rawPassword : "";
 
+        // Bước 1: kiểm tra định dạng tên đăng nhập và mật khẩu.
         String userError = validateUsername(username);
         if (userError != null) {
             return userError;
@@ -84,12 +93,14 @@ public final class UserStore {
             return passError;
         }
 
+        // Bước 2: chống đăng ký trùng tên (không phân biệt hoa/thường để tránh giả mạo).
         for (String existing : accounts.keySet()) {
             if (existing.equalsIgnoreCase(username)) {
                 return "Tên đăng nhập \"" + existing + "\" đã tồn tại.";
             }
         }
 
+        // Bước 3: ghi nối tài khoản mới xuống cuối tệp users.txt để lưu lâu dài.
         try {
             ensureFileExists();
             try (BufferedWriter writer = Files.newBufferedWriter(
@@ -102,6 +113,7 @@ public final class UserStore {
             return "Không thể lưu tài khoản vào tệp: " + e.getMessage();
         }
 
+        // Bước 4: cập nhật ngay vào bộ nhớ RAM để đăng nhập được luôn.
         accounts.put(username, password);
         return null;
     }
@@ -121,6 +133,7 @@ public final class UserStore {
             return "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.";
         }
 
+        // Đối chiếu tài khoản trong Map đã nạp từ users.txt.
         String storedPassword = accounts.get(username);
         if (storedPassword == null) {
             return "Tài khoản \"" + username + "\" chưa được đăng ký.";

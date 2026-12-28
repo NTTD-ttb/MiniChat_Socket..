@@ -1,5 +1,6 @@
 package minichat_ok.ui;
 
+// Bố cục (BorderLayout, GridLayout...), màu sắc, font chữ, vẽ thu nhỏ ảnh (Graphics2D, BufferedImage) và sự kiện chuột/cửa sổ
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -15,19 +16,24 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+// Đọc/ghi byte tệp ảnh từ ổ đĩa và chuyển đổi mảng byte thành luồng đọc ảnh
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+// Lấy giờ hiện tại để gắn mốc thời gian [HH:mm:ss] cho mỗi tin nhắn
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+// Các cấu trúc dữ liệu lưu danh sách online, lịch sử chat riêng/nhóm, số tin chưa đọc
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+// Đọc/kiểm tra định dạng ảnh chuẩn (PNG, JPG, GIF, BMP) có sẵn trong JDK
 import javax.imageio.ImageIO;
+// Các thành phần giao diện Swing: cửa sổ, hộp thoại chọn/lưu tệp (JFileChooser), ô mật khẩu, khung chat đa định dạng (JTextPane)...
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.ImageIcon;
@@ -50,12 +56,14 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.WindowConstants;
+// Bộ lọc đuôi tệp ảnh trong hộp thoại chọn tệp và các lớp tô màu chữ trong JTextPane (StyledDocument)
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
 
+// Lớp kết nối mạng Socket phía Client, listener nhận sự kiện và dữ liệu/quy ước giao thức dùng chung
 import minichat_ok.client.ChatClient;
 import minichat_ok.client.ChatClientListener;
 import minichat_ok.common.GroupSummary;
@@ -262,11 +270,13 @@ public class ClientFrame extends JFrame implements ChatClientListener {
     private void initComponents() {
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
+        // Khung gốc của cửa sổ Client gồm: thanh Kết nối/Tài khoản (NORTH) và 3 tab Chat (CENTER).
         JPanel root = new JPanel(new BorderLayout(8, 8));
         UiTheme.stylePanel(root);
         root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         setContentPane(root);
 
+        // Áp dụng bảng màu cam #F97316 cho toàn bộ ô nhập và nút bấm Client.
         UiTheme.styleTextField(hostField);
         UiTheme.styleTextField(portField);
         UiTheme.styleTextField(usernameField);
@@ -293,6 +303,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         UiTheme.styleSecondaryButton(renameGroupButton);
         UiTheme.styleDangerButton(deleteGroupButton);
 
+        // Hàng 1 phía trên: IP, Cổng và nhãn Trạng thái (dùng BorderLayout để chữ trạng thái không bị cắt).
         JPanel addrPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         UiTheme.stylePanel(addrPanel);
         addrPanel.add(new JLabel("IP:"));
@@ -325,6 +336,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         topPanel.add(accountPanel);
         root.add(topPanel, BorderLayout.NORTH);
 
+        // Khu vực tab trung tâm: Phòng chung, Chat riêng 1-1 và Chat nhóm.
         UiTheme.styleTabs(tabs);
         tabs.addTab("Phòng chung", buildLobbyPanel());
         privateTabIndex = tabs.getTabCount();
@@ -333,8 +345,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         tabs.addTab("Nhóm", buildGroupPanel());
         root.add(tabs, BorderLayout.CENTER);
 
+        // Nhấn Enter trong ô chat phòng chung mặc định kích hoạt nút Gửi.
         getRootPane().setDefaultButton(sendButton);
 
+        // Gắn sự kiện cho các nút đăng nhập/đăng ký/đăng xuất và khu vực phòng chung.
         loginButton.addActionListener(e -> loginToServer());
         registerButton.addActionListener(e -> openRegisterDialog());
         logoutButton.addActionListener(e -> disconnectFromServer());
@@ -606,6 +620,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return header;
     }
 
+    /**
+     * Kiểm tra thông tin kết nối/tài khoản và mở luồng nền đăng nhập tới Server
+     * (không chạy trên EDT để tránh treo giao diện khi chờ Socket).
+     */
     private void loginToServer() {
         if (connecting || (client != null && client.isConnected())) {
             return;
@@ -643,6 +661,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
 
+        // Khóa nút nhập liệu trong lúc đang chờ kết nối để tránh người dùng bấm nhiều lần.
         connecting = true;
         clientName = null;
         serverStopping = false;
@@ -650,12 +669,14 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         setStatus("Đang đăng nhập...", COLOR_WAIT);
         appendLog("--- Đang đăng nhập tài khoản \"" + username + "\" tới " + host + ":" + port + " ---");
 
+        // Chạy tác vụ mở Socket và chờ phản hồi đăng nhập trên luồng nền (không làm đơ Swing).
         Thread worker = new Thread(() -> {
             ChatClient newClient = new ChatClient(this);
             try {
                 newClient.login(host, port, username, password);
             } catch (IOException | RuntimeException e) {
                 String reason = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
+                // Quay về EDT để cập nhật nhãn trạng thái và hiện thông báo lỗi.
                 SwingUtilities.invokeLater(() -> {
                     connecting = false;
                     updateControls();
@@ -666,6 +687,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                 return;
             }
 
+            // Đăng nhập thành công: lưu đối tượng ChatClient và mở khóa các khung chat trên EDT.
             SwingUtilities.invokeLater(() -> {
                 client = newClient;
                 connecting = false;
@@ -679,6 +701,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         worker.start();
     }
 
+    /**
+     * Mở hộp thoại đăng ký tài khoản mới và gửi lệnh {@code REGISTER} lên Server
+     * qua kết nối Socket tạm trên luồng nền.
+     */
     private void openRegisterDialog() {
         if (connecting || (client != null && client.isConnected())) {
             return;
@@ -1292,6 +1318,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         chooseImageAndSend((c, fileName, bytes) -> c.sendGroupImage(groupId, fileName, bytes));
     }
 
+    /**
+     * Mở hộp thoại chọn tệp ảnh (PNG, JPG, GIF, BMP), kiểm tra dung lượng tối đa 2 MB
+     * và định dạng ảnh hợp lệ qua {@link ImageIO}, sau đó gửi trên luồng nền.
+     */
     private void chooseImageAndSend(ImageSendTask task) {
         ChatClient current = client;
         if (current == null || !current.isConnected()) {
@@ -1338,6 +1368,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
 
+        // Chuyển việc mã hóa Base64 và ghi 2 MB ra Socket sang luồng nền để UI không bị khựng.
         String fileName = selectedFile.getName();
         Thread worker = new Thread(() -> {
             try {
@@ -1405,6 +1436,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
 
+        // Tạo ô nhập tên nhóm (tùy chọn) và danh sách chọn nhiều thành viên trong hộp thoại.
         JTextField groupNameField = new JTextField(22);
         groupNameField.setToolTipText("Để trống để dùng tên mặc định");
 
@@ -1436,6 +1468,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             return;
         }
 
+        // Kiểm tra tên nhóm và số lượng thành viên tối thiểu (>= 3) trước khi gửi lên Server.
         String groupName = groupNameField.getText().trim();
         if (groupName.length() > Protocol.MAX_GROUP_NAME_LENGTH) {
             showError("Tên nhóm tối đa " + Protocol.MAX_GROUP_NAME_LENGTH + " ký tự.");
@@ -1616,6 +1649,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             showError("Chỉ trưởng nhóm của " + groupLabel + " mới được xóa thành viên.");
             return;
         }
+        // Kiểm tra điều kiện tối thiểu: nhóm từ 3 thành viên trở xuống không được phép xóa thành viên.
         Set<String> members = groupMembers.getOrDefault(groupId, Set.of());
         if (members.size() <= Protocol.MIN_GROUP_MEMBERS) {
             showError("Không thể xóa thành viên khi nhóm " + groupLabel + " chỉ còn "
@@ -1991,6 +2025,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return "[" + LocalTime.now().format(TIME_FORMAT) + "] " + message;
     }
 
+    /**
+     * Tạo khung hiển thị nội dung chat dùng {@link JTextPane} để chèn được cả chữ
+     * nhiều màu và hình ảnh thu nhỏ trực tiếp trong hội thoại.
+     */
     private static JTextPane createChatPane() {
         JTextPane pane = new JTextPane();
         pane.setEditable(false);
@@ -2001,6 +2039,10 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return pane;
     }
 
+    /**
+     * Vẽ lại toàn bộ lịch sử (chữ + ảnh) khi người dùng chuyển giữa các hội thoại
+     * ở tab Chat riêng hoặc tab Nhóm.
+     */
     private void renderHistory(JTextPane pane, List<ChatEntry> history) {
         pane.setText("");
         if (history == null || history.isEmpty()) {
@@ -2011,11 +2053,16 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         }
     }
 
+    /**
+     * Chèn một mục tin nhắn (dòng chữ tô màu và ảnh thu nhỏ bấm vào được nếu có) vào cuối {@code pane}.
+     */
     private void appendEntryToPane(JTextPane pane, ChatEntry entry) {
         StyledDocument doc = pane.getStyledDocument();
         try {
+            // Chèn dòng chú thích/tin nhắn có tô màu trước.
             insertStyledLine(doc, entry.text);
             if (entry.thumbnail != null) {
+                // Đặt con trỏ ở cuối văn bản rồi nhúng JLabel chứa ảnh thu nhỏ trực tiếp vào JTextPane.
                 pane.setCaretPosition(doc.getLength());
                 JLabel imgLabel = new JLabel(entry.thumbnail);
                 imgLabel.setBorder(BorderFactory.createCompoundBorder(
@@ -2023,6 +2070,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
                         BorderFactory.createEmptyBorder(3, 3, 3, 3)));
                 imgLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 imgLabel.setToolTipText("Bấm để xem ảnh lớn hoặc lưu ảnh: " + entry.fileName);
+                // Bấm vào ảnh thu nhỏ để mở hộp thoại xem phóng to và lưu ảnh về máy.
                 imgLabel.addMouseListener(new MouseAdapter() {
                     @Override
                     public void mouseClicked(MouseEvent e) {
@@ -2038,8 +2086,13 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         }
     }
 
+    /**
+     * Tô màu từng phần của một dòng nhật ký/tin nhắn trong {@link StyledDocument}:
+     * mốc giờ (xám), hệ thống (xanh lá), lỗi (đỏ), tên "Tôi" (cam đậm), người khác (xanh ngọc).
+     */
     private static void insertStyledLine(StyledDocument doc, String fullLine) throws BadLocationException {
         String body = fullLine;
+        // Tách phần mốc giờ [HH:mm:ss] ở đầu dòng (11 ký tự) để tô màu xám nhạt.
         if (fullLine.length() >= 11 && fullLine.charAt(0) == '[' && fullLine.charAt(9) == ']'
                 && fullLine.charAt(10) == ' ') {
             String timestamp = fullLine.substring(0, 11);
@@ -2047,6 +2100,7 @@ public class ClientFrame extends JFrame implements ChatClientListener {
             body = fullLine.substring(11);
         }
 
+        // Phân màu theo loại thông báo: hệ thống (xanh lá), lỗi (đỏ), trạng thái --- (xám nghiêng).
         if (body.startsWith("[Hệ thống]")) {
             doc.insertString(doc.getLength(), body + System.lineSeparator(),
                     makeAttrs(UiTheme.SUCCESS_HOVER, false, true));
@@ -2100,6 +2154,9 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         return attrs;
     }
 
+    /**
+     * Giải mã mảng byte ảnh và thu nhỏ theo tỉ lệ để làm ảnh xem trước (tối đa 280x210 px).
+     */
     private static ImageIcon buildThumbnail(byte[] imageData) {
         if (imageData == null || imageData.length == 0) {
             return null;
@@ -2128,6 +2185,9 @@ public class ClientFrame extends JFrame implements ChatClientListener {
         }
     }
 
+    /**
+     * Mở cửa sổ xem ảnh cỡ lớn khi bấm vào ảnh thu nhỏ và cho phép lưu ảnh về máy.
+     */
     private void showImagePreviewDialog(String fileName, byte[] imageData) {
         if (imageData == null || imageData.length == 0) {
             return;

@@ -1,16 +1,22 @@
 package minichat_ok.server;
 
+// Luồng đọc/ghi dữ liệu dạng văn bản qua Socket (BufferedReader đọc từng dòng, PrintWriter ghi từng dòng)
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+// Lớp Socket TCP phía Server đại diện kết nối với 1 Client, và ngoại lệ quá thời gian chờ đọc
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+// Mã hóa UTF-8 khi đọc/ghi dữ liệu mạng để không lỗi chữ tiếng Việt
 import java.nio.charset.StandardCharsets;
+// Giải mã chuỗi Base64 để kiểm tra ảnh gửi lên có hợp lệ và đúng dung lượng không
 import java.util.Base64;
+// Giao diện hàm callback dùng để đẩy chuỗi nhật ký ra cho ServerFrame
 import java.util.function.Consumer;
 
+// Lớp quy ước các lệnh giao thức gửi/nhận giữa Client và Server
 import minichat_ok.common.Protocol;
 
 /**
@@ -69,10 +75,11 @@ public class ClientHandler implements Runnable {
     @Override
     public void run() {
         try {
+            // Mở 2 luồng đọc/ghi UTF-8 trên Socket của riêng client này.
             in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
 
-            // Bước 1: chờ yêu cầu đăng ký (REGISTER) hoặc đăng nhập (LOGIN).
+            // Bước 1: đặt timeout 30s để chờ client gửi lệnh REGISTER hoặc LOGIN đầu tiên.
             socket.setSoTimeout(JOIN_TIMEOUT_MS);
             String firstLine;
             try {
@@ -85,13 +92,16 @@ public class ClientHandler implements Runnable {
                 log("Đóng kết nối do không nhận được yêu cầu xác thực: " + clientAddress);
                 return;
             }
+            // Đã nhận gói đầu tiên: tắt timeout đọc để chờ tin nhắn bình thường vô thời hạn.
             socket.setSoTimeout(0);
 
             String firstType = Protocol.typeOf(firstLine);
+            // Nếu là đăng ký: xử lý ghi vào users.txt rồi kết thúc kết nối tạm ngay.
             if (Protocol.TYPE_REGISTER.equals(firstType)) {
                 handleRegister(firstLine);
                 return;
             }
+            // Bắt buộc phải là LOGIN mới được vào phòng chat.
             if (!Protocol.TYPE_LOGIN.equals(firstType)) {
                 sendLine(Protocol.joinDenyMessage(
                         "Bạn phải đăng nhập (LOGIN) hoặc đăng ký (REGISTER) trước khi vào phòng chat."));
@@ -99,6 +109,7 @@ public class ClientHandler implements Runnable {
                 return;
             }
 
+            // Kiểm tra tài khoản/mật khẩu với UserStore và giữ chỗ tên đăng nhập (chống đăng nhập trùng).
             String[] loginParts = Protocol.fields(firstLine, 3);
             if (loginParts.length < 3) {
                 sendLine(Protocol.joinDenyMessage("Yêu cầu đăng nhập phải có dạng LOGIN|tai-khoan|mat-khau."));
@@ -110,6 +121,7 @@ public class ClientHandler implements Runnable {
                 log("Đăng nhập thất bại cho \"" + loginParts[1].trim() + "\" (" + clientAddress + "): " + authError);
                 return;
             }
+            // Đổi tên luồng theo tên tài khoản đã đăng nhập để dễ theo dõi khi gỡ lỗi.
             Thread.currentThread().setName("client-" + clientName);
 
             // Bước 2: kiểm tra trạng thái server/duyệt (mặc định tự động chấp nhận).
@@ -118,7 +130,7 @@ public class ClientHandler implements Runnable {
                 return;
             }
 
-            // Bước 3: gửi xác nhận đăng nhập thành công và đăng ký vào phòng.
+            // Bước 3: gửi xác nhận JOIN_OK|<tên> cho client trước, rồi mới đăng ký vào phòng chung.
             if (isClosed() || !sendLine(Protocol.joinOkMessage(clientName))) {
                 return;
             }
@@ -127,6 +139,7 @@ public class ClientHandler implements Runnable {
                 return;
             }
 
+            // Vòng lặp chính: đọc từng dòng lệnh client gửi lên cho tới khi ngắt kết nối.
             String line;
             while (!closed && (line = in.readLine()) != null) {
                 handleLine(line);
@@ -140,6 +153,7 @@ public class ClientHandler implements Runnable {
                 log("Lỗi dữ liệu với " + describeSelf() + ": " + e.getMessage());
             }
         } finally {
+            // Dù thoát bình thường hay lỗi mạng, luôn đóng socket và gỡ client khỏi Server/nhóm.
             close();
             server.removeHandler(this);
         }
@@ -161,14 +175,17 @@ public class ClientHandler implements Runnable {
             return;
         }
 
+        // Lấy tiền tố lệnh trước dấu '|' đầu tiên để điều hướng xử lý.
         String type = Protocol.typeOf(trimmed);
         switch (type) {
+            // --- Tin nhắn và hình ảnh ---
             case Protocol.TYPE_CHAT -> handlePublicText(Protocol.clientChatText(trimmed).trim());
             case Protocol.TYPE_IMAGE -> handlePublicImage(trimmed);
             case Protocol.TYPE_PRIVATE -> handlePrivateMessage(trimmed);
             case Protocol.TYPE_PRIVATE_IMAGE -> handlePrivateImage(trimmed);
             case Protocol.TYPE_GROUP_MESSAGE -> handleGroupMessage(trimmed);
             case Protocol.TYPE_GROUP_IMAGE -> handleGroupImage(trimmed);
+            // --- Tạo và quản lý nhóm ---
             case Protocol.TYPE_GROUP_CREATE -> handleGroupCreate(trimmed);
             case Protocol.TYPE_GROUP_LEAVE -> handleGroupLeave(trimmed);
             case Protocol.TYPE_GROUP_JOIN -> handleGroupJoin(trimmed);
@@ -178,6 +195,7 @@ public class ClientHandler implements Runnable {
             case Protocol.TYPE_GROUP_KICK_MEMBER -> handleGroupKickMember(trimmed);
             case Protocol.TYPE_GROUP_RENAME -> handleGroupRename(trimmed);
             case Protocol.TYPE_GROUP_DESTROY -> handleGroupDestroy(trimmed);
+            // --- Yêu cầu làm mới danh sách ---
             case Protocol.TYPE_USERS -> {
                 log(clientName + " yêu cầu danh sách client đang online.");
                 server.sendUserList(this);
@@ -186,6 +204,7 @@ public class ClientHandler implements Runnable {
                 log(clientName + " yêu cầu danh sách nhóm.");
                 server.sendGroupList(this);
             }
+            // --- Chặn các gói chỉ do Server sinh ra để tránh client giả mạo ---
             case Protocol.TYPE_NAME, Protocol.TYPE_SYSTEM, Protocol.TYPE_GROUP,
                     Protocol.TYPE_GROUP_LEFT, Protocol.TYPE_GROUP_DELETE,
                     Protocol.TYPE_GROUP_JOIN_RESULT, Protocol.TYPE_GROUP_LIST_ITEM,
@@ -212,6 +231,7 @@ public class ClientHandler implements Runnable {
         }
     }
 
+    /** Xử lý lệnh đăng ký tài khoản mới {@code REGISTER|tai-khoan|mat-khau} rồi đóng kết nối tạm. */
     private void handleRegister(String line) {
         String[] parts = Protocol.fields(line, 3);
         if (parts.length < 3) {
@@ -237,6 +257,7 @@ public class ClientHandler implements Runnable {
         server.broadcastPublicMessage(clientName, text);
     }
 
+    /** Xử lý ảnh gửi vào phòng chung ({@code IMG|ten-tep|base64}). */
     private void handlePublicImage(String line) {
         String[] parts = Protocol.fields(line, 3);
         if (parts.length < 3) {
@@ -252,6 +273,7 @@ public class ClientHandler implements Runnable {
         server.broadcastPublicImage(clientName, fileName, base64, byteCount);
     }
 
+    /** Xử lý ảnh gửi riêng 1-1 ({@code PIMG|nguoi-nhan|ten-tep|base64}). */
     private void handlePrivateImage(String line) {
         String[] parts = Protocol.fields(line, 4);
         if (parts.length < 4) {
@@ -273,6 +295,7 @@ public class ClientHandler implements Runnable {
         server.sendPrivateImage(clientName, target, fileName, base64, byteCount);
     }
 
+    /** Xử lý ảnh gửi trong nhóm ({@code GIMG|ma-nhom|ten-tep|base64}). */
     private void handleGroupImage(String line) {
         String[] parts = Protocol.fields(line, 4);
         if (parts.length < 4) {
@@ -294,6 +317,7 @@ public class ClientHandler implements Runnable {
         server.sendGroupImage(clientName, groupId, fileName, base64, byteCount);
     }
 
+    /** Kiểm tra chuỗi Base64 hợp lệ, không rỗng và không vượt quá {@link Protocol#MAX_IMAGE_BYTES}. */
     private int validateBase64Image(String base64) {
         if (base64 == null || base64.isEmpty()) {
             sendError(Protocol.ERROR_BAD_REQUEST, "Dữ liệu hình ảnh bị trống.");

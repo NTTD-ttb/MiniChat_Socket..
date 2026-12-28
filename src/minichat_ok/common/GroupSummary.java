@@ -1,5 +1,6 @@
 package minichat_ok.common;
 
+// Danh sách chuẩn của Java để lưu bản sao danh sách thành viên bất biến (chỉ đọc) của nhóm
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -32,6 +33,7 @@ public final class GroupSummary {
         this.id = (id != null) ? id.trim() : "";
         this.owner = (owner != null) ? owner.trim() : "";
         this.name = (name != null) ? name : "";
+        // Sao chép thành List bất biến để giao diện đọc an toàn không cần khóa.
         this.members = (members == null) ? List.of() : List.copyOf(new ArrayList<>(members));
     }
 

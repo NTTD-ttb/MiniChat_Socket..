@@ -1,21 +1,27 @@
 package minichat_ok.client;
 
+// Luồng đọc/ghi dữ liệu văn bản qua Socket phía Client (BufferedReader, PrintWriter)
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+// Lớp Java Socket TCP phía Client kết nối tới địa chỉ IP + cổng (InetSocketAddress) của Server
 import java.net.InetSocketAddress;
 import java.net.Socket;
+// Bảng mã UTF-8 khi gửi/nhận tin nhắn tiếng Việt qua mạng
 import java.nio.charset.StandardCharsets;
+// Danh sách, Map và Base64 (mã hóa/giải mã dữ liệu ảnh thành chuỗi 1 dòng để gửi qua Socket)
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+// Callback đơn giản dùng cho constructor tương thích giai đoạn 2
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+// Mô hình tóm tắt nhóm và quy ước giao thức dùng chung với Server
 import minichat_ok.common.GroupSummary;
 import minichat_ok.common.Protocol;
 
@@ -141,8 +147,10 @@ public class ChatClient {
             throw new IllegalArgumentException("Mật khẩu không hợp lệ.");
         }
 
+        // Bước 1: mở Socket TCP, bật luồng đọc nền và gửi gói LOGIN|user|pass.
         openConnection(host, port, Protocol.loginMessage(user, pass));
 
+        // Bước 2: chờ Server trả lời JOIN_OK hoặc JOIN_DENY trong tối đa 60 giây.
         if (!awaitJoinDecision(JOIN_TIMEOUT_MS)) {
             String reason = (joinDenyReason != null) ? joinDenyReason
                     : "Hết thời gian chờ Server phản hồi đăng nhập.";
@@ -183,6 +191,7 @@ public class ChatClient {
             throw new IllegalArgumentException("Mật khẩu không hợp lệ.");
         }
 
+        // Mở một Socket TCP ngắn hạn chỉ để gửi REGISTER và nhận kết quả rồi đóng luôn.
         try (Socket regSocket = new Socket()) {
             regSocket.connect(new InetSocketAddress(host.trim(), port), CONNECT_TIMEOUT_MS);
             regSocket.setSoTimeout(JOIN_TIMEOUT_MS);
@@ -191,12 +200,14 @@ public class ChatClient {
             PrintWriter writer = new PrintWriter(
                     new OutputStreamWriter(regSocket.getOutputStream(), StandardCharsets.UTF_8), true);
 
+            // Gửi yêu cầu đăng ký và đẩy dữ liệu đi ngay (flush).
             writer.print(Protocol.registerMessage(user, pass) + "\n");
             writer.flush();
             if (writer.checkError()) {
                 throw new IOException("Không gửi được yêu cầu đăng ký tới server.");
             }
 
+            // Đọc 1 dòng phản hồi REGISTER_OK hoặc REGISTER_FAIL từ Server.
             String response = reader.readLine();
             if (response == null) {
                 throw new IOException("Server đóng kết nối mà không phản hồi yêu cầu đăng ký.");
@@ -230,6 +241,7 @@ public class ChatClient {
             throw new IllegalArgumentException("Cổng không hợp lệ: " + port + " (phải nằm trong khoảng 1..65535)");
         }
 
+        // Kết nối Socket TCP tới IP:Port của Server (có timeout 5s tránh treo lâu).
         String targetHost = host.trim();
         Socket newSocket = new Socket();
         try {
@@ -239,6 +251,7 @@ public class ChatClient {
             throw e;
         }
 
+        // Lưu tham chiếu Socket và tạo 2 luồng đọc/ghi văn bản UTF-8.
         this.socket = newSocket;
         this.host = targetHost;
         this.port = port;
@@ -250,6 +263,7 @@ public class ChatClient {
         this.intentionalDisconnect = false;
         this.connected = true;
 
+        // Khởi động luồng nền chuyên đọc dữ liệu từ Server gửi xuống.
         Thread thread = new Thread(this::receiveLoop, "client-receiver");
         thread.setDaemon(true);
         this.receiverThread = thread;
@@ -342,8 +356,10 @@ public class ChatClient {
             return;
         }
 
+        // Phân loại gói tin từ Server theo tiền tố trước dấu '|' và đẩy callback lên giao diện.
         String type = Protocol.typeOf(line);
         switch (type) {
+            // Tin nhắn chữ và hình ảnh phòng chung
             case Protocol.TYPE_CHAT -> {
                 String[] parts = Protocol.fields(line);
                 if (parts.length >= 3) {
@@ -362,6 +378,7 @@ public class ChatClient {
                     }
                 }
             }
+            // Kết quả đăng nhập thành công/thất bại -> đánh thức luồng đang chờ ở login()
             case Protocol.TYPE_JOIN_OK -> {
                 String name = Protocol.payload(line).trim();
                 if (!name.isEmpty()) {
@@ -472,6 +489,7 @@ public class ChatClient {
                     listener.onSystemMessage("Dòng GJOINRES không hợp lệ: " + line);
                 }
             }
+            // Ảnh chụp toàn bộ nhóm gồm nhiều dòng GALL liên tiếp, chỉ cập nhật UI khi gặp GALL_END
             case Protocol.TYPE_GROUP_LIST_ITEM -> {
                 // GALL|ma-nhom|truong-nhom|ds-thanh-vien|ten-nhom (tên nhóm là trường cuối).
                 String[] parts = Protocol.fields(line, 5);
@@ -485,6 +503,7 @@ public class ChatClient {
                 groupListBuffer.clear();
                 listener.onGroupList(snapshot);
             }
+            // Ảnh chụp danh sách người xin vào nhóm do client này làm trưởng nhóm (GJREQ ... GJREQ_END)
             case Protocol.TYPE_GROUP_REQUESTS_ITEM -> {
                 String[] parts = Protocol.fields(line, 3);
                 if (parts.length >= 3 && !parts[1].trim().isEmpty()) {
@@ -562,6 +581,7 @@ public class ChatClient {
         sendLine(Protocol.groupImageMessage(requireGroupId(groupId), fileName, encoded));
     }
 
+    /** Kiểm tra dung lượng ảnh <= 2 MB rồi mã hóa mảng byte sang chuỗi Base64 để gửi qua Socket dòng. */
     private static String encodeImage(String fileName, byte[] imageData) {
         if (imageData == null || imageData.length == 0) {
             throw new IllegalArgumentException("Tệp hình ảnh bị rỗng.");
@@ -573,6 +593,7 @@ public class ChatClient {
         return Base64.getEncoder().encodeToString(imageData);
     }
 
+    /** Giải mã chuỗi Base64 nhận từ Server về mảng byte ảnh; trả về null nếu lỗi hoặc quá giới hạn. */
     private static byte[] decodeImageQuietly(String base64) {
         if (base64 == null || base64.isBlank()) {
             return null;

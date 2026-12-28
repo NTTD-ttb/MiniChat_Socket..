@@ -1,8 +1,10 @@
 package minichat_ok.client;
 
+// Kiểu danh sách và Map chuẩn dùng để truyền danh sách người dùng/yêu cầu vào nhóm lên giao diện
 import java.util.List;
 import java.util.Map;
 
+// Đối tượng tóm tắt thông tin nhóm gửi lên giao diện hiển thị
 import minichat_ok.common.GroupSummary;
 
 /**

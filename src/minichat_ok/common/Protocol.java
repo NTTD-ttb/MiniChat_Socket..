@@ -1,5 +1,6 @@
 package minichat_ok.common;
 
+// Các cấu trúc danh sách chuẩn của Java để tách, gom và lọc trùng tên người dùng/thành viên nhóm
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -793,6 +794,7 @@ public final class Protocol {
         if (line == null) {
             return new String[0];
         }
+        // Tham số limit giúp phần cuối cùng (nội dung tin nhắn/tên nhóm) không bị cắt nếu chứa dấu '|'.
         return line.split("\\|", limit);
     }
 
@@ -830,6 +832,7 @@ public final class Protocol {
         if (csv == null || csv.trim().isEmpty()) {
             return result;
         }
+        // LinkedHashSet vừa loại tên trùng vừa giữ đúng thứ tự ban đầu.
         LinkedHashSet<String> unique = new LinkedHashSet<>();
         for (String part : csv.split(",")) {
             String name = part.trim();
@@ -848,6 +851,7 @@ public final class Protocol {
         if (text == null) {
             return "";
         }
+        // Giao thức phân tách từng gói tin bằng '\n', nên mọi '\r' hoặc '\n' bên trong phải thay bằng dấu cách.
         return text.replace('\r', ' ').replace('\n', ' ');
     }
 }

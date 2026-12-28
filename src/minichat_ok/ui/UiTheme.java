@@ -1,11 +1,13 @@
 package minichat_ok.ui;
 
+// Các lớp đồ họa AWT: màu sắc (Color), font chữ, con trỏ chuột (Cursor) và sự kiện rê chuột (MouseAdapter)
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+// Các thành phần giao diện Swing chuẩn của JDK (JPanel, JTextField, JTabbedPane, viền, renderer danh sách...)
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -21,6 +23,7 @@ import javax.swing.ListCellRenderer;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.border.TitledBorder;
+// Bộ vẽ nút cơ bản của Swing giúp nút hiển thị chuẩn màu cam #F97316 trên Windows thay vì bị giao diện Windows đè mất
 import javax.swing.plaf.basic.BasicButtonUI;
 
 /**
@@ -79,44 +82,52 @@ public final class UiTheme {
         UIManager.put("SplitPane.background", BG_APP);
     }
 
+    /** Đặt màu nền chuẩn cho một JPanel thông thường. */
     public static void stylePanel(JPanel panel) {
         panel.setBackground(BG_APP);
     }
 
+    /** Đặt màu nền và khung viền có tiêu đề cam cho một nhóm thành phần. */
     public static void styleCardPanel(JPanel panel, String title) {
         panel.setBackground(BG_APP);
         panel.setBorder(titledBorder(title));
     }
 
+    /** Tô màu chữ và nền cho thanh chuyển tab (JTabbedPane). */
     public static void styleTabs(JTabbedPane tabs) {
         tabs.setBackground(BG_APP);
         tabs.setForeground(PRIMARY_DARK);
         tabs.setFont(UI_BOLD_FONT);
     }
 
+    /** Xóa viền thô mặc định của JSplitPane và đồng bộ màu nền. */
     public static void styleSplitPane(JSplitPane split) {
         split.setBackground(BG_APP);
         split.setBorder(null);
     }
 
+    /** Tạo viền mảnh màu cam nhạt kèm tiêu đề in đậm. */
     public static TitledBorder titledBorder(String title) {
         return BorderFactory.createTitledBorder(
                 BorderFactory.createLineBorder(PRIMARY_BORDER, 1),
                 title, TitledBorder.LEFT, TitledBorder.TOP, TITLE_FONT, PRIMARY_DARK);
     }
 
+    /** Trang trí JScrollPane với nền trắng bên trong và khung tiêu đề cam. */
     public static void styleScrollPane(JScrollPane scroll, String title) {
         scroll.getViewport().setBackground(BG_CARD);
         scroll.setBackground(BG_CARD);
         scroll.setBorder(titledBorder(title));
     }
 
+    /** Trang trí JScrollPane viền phẳng (dùng trong tab con hoặc xem ảnh). */
     public static void styleFlatScrollPane(JScrollPane scroll) {
         scroll.getViewport().setBackground(BG_CARD);
         scroll.setBackground(BG_CARD);
         scroll.setBorder(BorderFactory.createLineBorder(BORDER_WARM, 1));
     }
 
+    /** Trang trí ô nhập chữ/mật khẩu với viền mảnh và khoảng đệm bên trong. */
     public static void styleTextField(JTextField field) {
         field.setBackground(BG_CARD);
         field.setForeground(TEXT_PRIMARY);
@@ -127,6 +138,7 @@ public final class UiTheme {
                 BorderFactory.createEmptyBorder(4, 7, 4, 7)));
     }
 
+    /** Trang trí thanh tiêu đề người nhận / tên nhóm ở phía trên khung chat. */
     public static void styleHeaderBanner(JLabel label) {
         label.setOpaque(true);
         label.setBackground(PRIMARY_SOFT);
@@ -137,10 +149,12 @@ public final class UiTheme {
                 BorderFactory.createEmptyBorder(6, 10, 6, 10)));
     }
 
+    /** Áp dụng màu chọn dòng cam nhạt cho JList dùng renderer mặc định. */
     public static void styleList(JList<?> list) {
         styleList(list, createDefaultListRenderer());
     }
 
+    /** Áp dụng màu chọn dòng cho JList có renderer tùy biến (như bên ServerFrame). */
     public static void styleList(JList<?> list, ListCellRenderer<Object> renderer) {
         list.setBackground(BG_CARD);
         list.setForeground(TEXT_PRIMARY);
@@ -152,6 +166,7 @@ public final class UiTheme {
         }
     }
 
+    /** Tô màu nền/chữ và khoảng đệm cho từng dòng trong JList khi được chọn hay không. */
     public static void applyListCellColors(JComponent component, boolean isSelected) {
         component.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
         if (isSelected) {
@@ -178,22 +193,30 @@ public final class UiTheme {
         };
     }
 
+    /** Nút hành động chính (cam #F97316, chữ trắng): Đăng nhập, Gửi, Tạo nhóm, Khởi động. */
     public static void stylePrimaryButton(AbstractButton button) {
         styleButton(button, PRIMARY, PRIMARY_HOVER, Color.WHITE, PRIMARY_HOVER, true);
     }
 
+    /** Nút xác nhận tích cực (xanh lá): Duyệt yêu cầu vào nhóm. */
     public static void styleSuccessButton(AbstractButton button) {
         styleButton(button, SUCCESS, SUCCESS_HOVER, Color.WHITE, SUCCESS_HOVER, true);
     }
 
+    /** Nút cảnh báo/hủy/xóa (đỏ): Đăng xuất, Dừng, Ngắt kết nối, Rời/Xóa nhóm. */
     public static void styleDangerButton(AbstractButton button) {
         styleButton(button, DANGER, DANGER_HOVER, Color.WHITE, DANGER_HOVER, true);
     }
 
+    /** Nút phụ (nền cam rất nhạt, chữ nâu cam): Đăng ký, Gửi ảnh, Thêm TV, Đổi tên. */
     public static void styleSecondaryButton(AbstractButton button) {
         styleButton(button, SECONDARY_BG, SECONDARY_HOVER, PRIMARY_DARK, PRIMARY_BORDER, false);
     }
 
+    /**
+     * Dùng {@link BasicButtonUI} để nút hiển thị đúng màu nền tùy chỉnh trên Windows
+     * (vốn bỏ qua {@code setBackground}), đồng thời tự cập nhật màu khi hover hoặc bị vô hiệu hóa.
+     */
     private static void styleButton(AbstractButton button, Color bg, Color hoverBg,
             Color fg, Color borderColor, boolean bold) {
         button.setUI(new BasicButtonUI());
@@ -211,6 +234,7 @@ public final class UiTheme {
                 BorderFactory.createEmptyBorder(5, 12, 5, 12));
 
         final boolean[] hovering = {false};
+        // Hàm cập nhật lại màu nút tùy theo trạng thái đang bật/tắt và có đang rê chuột không.
         Runnable refresh = () -> {
             if (button.isEnabled()) {
                 button.setBackground(hovering[0] ? hoverBg : bg);
@@ -224,7 +248,9 @@ public final class UiTheme {
         };
         refresh.run();
 
+        // Tự đổi màu mỗi khi code gọi button.setEnabled(true/false).
         button.addPropertyChangeListener("enabled", evt -> refresh.run());
+        // Hiệu ứng đổi màu nhẹ khi di chuột vào/ra khỏi nút.
         button.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {

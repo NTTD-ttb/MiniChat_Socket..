@@ -1,23 +1,29 @@
 package minichat_ok.server;
 
+// Ngoại lệ lỗi mạng/đọc ghi và đường dẫn tệp users.txt tùy chỉnh
 import java.io.IOException;
+import java.nio.file.Path;
+// Các lớp Java Socket TCP phía Server: ServerSocket mở cổng lắng nghe, Socket là từng kết nối Client
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
-import java.nio.file.Path;
+// Cấu trúc danh sách, sắp xếp và Map thông thường
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
+// Các lớp đồng bộ đa luồng của Java giúp nhiều Client hoạt động cùng lúc không bị xung đột bộ nhớ
+import java.util.concurrent.ConcurrentHashMap;     // Bảng ánh xạ an toàn đa luồng (lưu client theo tên, lưu nhóm)
+import java.util.concurrent.CopyOnWriteArrayList;  // Danh sách an toàn đa luồng khi vừa duyệt gửi tin vừa có người vào/ra
+import java.util.concurrent.CountDownLatch;        // Cờ đồng bộ chờ quyết định nếu bật chế độ duyệt thủ công
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicInteger;  // Bộ đếm số nguyên tăng dần (G1, G2...) an toàn đa luồng
+// Callback đẩy log và danh sách cập nhật ra giao diện ServerFrame mà không phụ thuộc Swing
 import java.util.function.Consumer;
 
+// Giao thức dùng chung để dựng các gói tin gửi xuống Client
 import minichat_ok.common.Protocol;
 
 /**
@@ -43,11 +49,17 @@ import minichat_ok.common.Protocol;
 public class ChatServer {
 
     private final Consumer<String> logger;
+    /** Quản lý đọc/ghi tài khoản trên tệp data/users.txt. */
     private final UserStore userStore;
+    /** Khóa đồng bộ khi xác thực đăng nhập để tránh 2 nơi đăng nhập trùng 1 nick cùng lúc. */
     private final Object authLock = new Object();
+    /** Danh sách client đang online dùng CopyOnWriteArrayList để duyệt phát tin an toàn đa luồng. */
     private final List<ClientHandler> handlers = new CopyOnWriteArrayList<>();
+    /** Ánh xạ tên tài khoản -> ClientHandler để định tuyến tin/ảnh riêng 1-1 nhanh chóng. */
     private final Map<String, ClientHandler> clientsByName = new ConcurrentHashMap<>();
+    /** Bảng lưu các nhóm chat theo mã nội bộ (G1, G2...). */
     private final Map<String, Group> groups = new ConcurrentHashMap<>();
+    /** Bộ đếm sinh mã nhóm tăng dần (G1, G2...) an toàn đa luồng. */
     private final AtomicInteger groupCounter = new AtomicInteger();
 
     /** Các handler đã mở socket nhưng chưa được chấp nhận vào phòng. */
@@ -419,6 +431,7 @@ public class ChatServer {
             throw new IllegalStateException("Server đang chạy ở cổng " + this.port);
         }
 
+        // Mở ServerSocket và gắn (bind) vào cổng lắng nghe.
         ServerSocket socket = new ServerSocket();
         try {
             socket.setReuseAddress(true);
@@ -428,6 +441,7 @@ public class ChatServer {
             throw e;
         }
 
+        // Nạp lại tài khoản từ users.txt và xóa sạch trạng thái phiên cũ.
         userStore.reload();
         groupCounter.set(0);
         groups.clear();
@@ -436,6 +450,7 @@ public class ChatServer {
         this.port = port;
         this.running = true;
 
+        // Khởi chạy luồng nền liên tục gọi accept() để đón kết nối từ các Client.
         Thread thread = new Thread(this::acceptLoop, "server-accept");
         thread.setDaemon(true);
         this.acceptThread = thread;
@@ -516,10 +531,12 @@ public class ChatServer {
 
         while (running) {
             try {
+                // Chặn (block) tại đây cho tới khi có một Client kết nối TCP tới cổng Server.
                 Socket clientSocket = socket.accept();
                 String clientAddress = describe(clientSocket);
                 log("Kết nối mới từ " + clientAddress);
 
+                // Tạo luồng riêng xử lý Client này để Server tiếp tục đón Client khác ngay lập tức.
                 ClientHandler handler = new ClientHandler(clientSocket, this, logger);
                 Thread worker = new Thread(handler, "client-" + clientAddress);
                 worker.setDaemon(true);
@@ -567,13 +584,16 @@ public class ChatServer {
                 return "Server đang dừng.";
             }
             String user = (username != null) ? username.trim() : "";
+            // Kiểm tra tài khoản và mật khẩu với tệp users.txt.
             String error = userStore.authenticate(user, password);
             if (error != null) {
                 return error;
             }
+            // Không cho phép 2 cửa sổ đăng nhập trùng một tài khoản đang online.
             if (clientsByName.containsKey(user)) {
                 return "Tài khoản \"" + user + "\" đang đăng nhập ở nơi khác.";
             }
+            // Gán tên định danh cho handler và giữ chỗ trước trong clientsByName.
             handler.setClientName(user);
             clientsByName.put(user, handler);
             return null;
@@ -589,6 +609,7 @@ public class ChatServer {
         if (!running) {
             return false;
         }
+        // Đưa vào danh sách đang online, báo cho UI Server, rồi phát thông báo + danh sách online/nhóm.
         handlers.add(handler);
         clientsByName.putIfAbsent(handler.getClientName(), handler);
         log(handler.getClientName() + " đã đăng nhập và tham gia phòng chat. Số client đang kết nối: " + handlers.size());
@@ -648,6 +669,7 @@ public class ChatServer {
      * Nhóm rỗng bị xóa khỏi server.</p>
      */
     void removeHandler(ClientHandler handler) {
+        // Luôn giải phóng tên trong clientsByName kể cả khi kết nối đứt trước bước registerHandler.
         String clientName = handler.getClientName();
         if (clientName != null) {
             clientsByName.remove(clientName, handler);
@@ -659,6 +681,7 @@ public class ChatServer {
         notifyClientCount();
         notifyClientList();
 
+        // Tự động rời các nhóm đang tham gia và hủy yêu cầu xin vào nhóm đang chờ.
         leaveAllGroups(clientName);
         cancelJoinRequests(clientName);
 
@@ -790,6 +813,7 @@ public class ChatServer {
                     "Tên nhóm tối đa " + Group.MAX_NAME_LENGTH + " ký tự.");
             return;
         }
+        // Xây dựng danh sách thành viên ban đầu: người tạo đứng đầu + các người được mời (loại trùng).
         List<String> memberNames = new ArrayList<>();
         memberNames.add(creatorName);
         if (invited != null) {
@@ -804,6 +828,7 @@ public class ChatServer {
             }
         }
 
+        // Kiểm tra điều kiện tạo nhóm trong khóa đồng bộ: online đủ, >= 3 và <= 20 người, không vượt 10 nhóm.
         synchronized (broadcastLock) {
             if (!running || !clientsByName.containsKey(creatorName)) {
                 return;
@@ -832,11 +857,13 @@ public class ChatServer {
                 return;
             }
 
+            // Sinh mã nhóm nội bộ duy nhất (G1, G2...) và tên hiển thị do người dùng nhập (hoặc mặc định).
             String groupId = "G" + groupCounter.incrementAndGet();
             String groupName = customName.isEmpty() ? ("Nhóm của " + creatorName) : customName;
             Group group = new Group(groupId, creatorName, groupName, memberNames);
             groups.put(groupId, group);
 
+            // Gửi GALL trước GROUP để các client có sẵn tên nhóm hiển thị (ẩn G1 ngay từ thông báo đầu).
             broadcastGroupList();
             String line = Protocol.groupInfoMessage(groupId, memberNames);
             for (String name : memberNames) {
@@ -1047,6 +1074,7 @@ public class ChatServer {
                         member + " không phải thành viên nhóm " + labelOf(group) + ".");
                 return;
             }
+            // Quy định bắt buộc: nhóm còn từ 3 thành viên trở xuống thì không cho xóa thành viên.
             if (group.size() <= Protocol.MIN_GROUP_MEMBERS) {
                 sendError(ownerName, Protocol.ERROR_GROUP_TOO_SMALL,
                         "Không thể xóa thành viên khi nhóm " + labelOf(group)
@@ -1054,6 +1082,7 @@ public class ChatServer {
                                 + Protocol.MIN_GROUP_MEMBERS + " thành viên).");
                 return;
             }
+            // Xóa thành viên, báo cho các thành viên còn lại (GLEFT) và gửi GDEL để người bị xóa gỡ nhóm.
             removeMemberAndNotify(group, member, "bị trưởng nhóm " + ownerName + " xóa khỏi nhóm");
             sendLineTo(member, Protocol.groupDeletedMessage(id,
                     "Bạn đã bị trưởng nhóm " + ownerName + " xóa khỏi nhóm " + labelOf(group) + "."));
@@ -1391,11 +1420,13 @@ public class ChatServer {
         }
         group.removeJoinRequest(memberName);
         if (group.isEmpty()) {
+            // Nhóm không còn ai -> tự xóa khỏi Server.
             groups.remove(group.getId(), group);
             log("Nhóm " + labelOf(group) + " không còn thành viên, đã xóa.");
             return;
         }
         if (group.isOwner(memberName)) {
+            // Nếu trưởng nhóm vừa rời/mất kết nối -> tự động chuyển quyền cho người còn lại đầu tiên.
             String newOwner = group.snapshotMembers().get(0);
             group.setOwner(newOwner);
             sendLineTo(newOwner, Protocol.systemMessage(

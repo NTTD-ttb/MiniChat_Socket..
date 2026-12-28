@@ -1,5 +1,6 @@
 package minichat_ok.ui;
 
+// Các lớp bố cục (Layout), màu sắc, kích thước, font chữ và sự kiện đóng cửa sổ (WindowAdapter)
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -9,11 +10,13 @@ import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+// Ngoại lệ lỗi khi mở cổng ServerSocket và định dạng giờ ghi nhật ký [HH:mm:ss]
 import java.io.IOException;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+// Các thành phần giao diện Java Swing (cửa sổ JFrame, nút JButton, danh sách JList, tab JTabbedPane, EDT SwingUtilities...)
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
@@ -34,6 +37,7 @@ import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.WindowConstants;
 
+// Quy ước giới hạn nhóm và lớp điều phối mạng ChatServer
 import minichat_ok.common.Protocol;
 import minichat_ok.server.ChatServer;
 
@@ -91,11 +95,13 @@ public class ServerFrame extends JFrame {
     private void initComponents() {
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
+        // Khung gốc của cửa sổ Server chia 3 vùng: Trên (Điều khiển), Giữa (Nhật ký), Phải (Quản lý).
         JPanel root = new JPanel(new BorderLayout(8, 8));
         UiTheme.stylePanel(root);
         root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         setContentPane(root);
 
+        // Áp dụng tông màu cam #F97316 đồng bộ cho ô nhập và toàn bộ nút bấm Server.
         UiTheme.styleTextField(portField);
         UiTheme.stylePrimaryButton(startButton);
         UiTheme.styleDangerButton(stopButton);
@@ -105,6 +111,7 @@ public class ServerFrame extends JFrame {
         UiTheme.styleSecondaryButton(renameGroupButton);
         UiTheme.styleDangerButton(deleteGroupButton);
 
+        // Vùng trên cùng: nhập cổng, nút Khởi động/Dừng và thanh trạng thái Server.
         JPanel controlPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
         UiTheme.styleCardPanel(controlPanel, "Điều khiển Server");
         controlPanel.add(new JLabel("Cổng:"));
@@ -126,6 +133,7 @@ public class ServerFrame extends JFrame {
         topPanel.add(statusPanel, BorderLayout.SOUTH);
         root.add(topPanel, BorderLayout.NORTH);
 
+        // Vùng trung tâm: khung nhật ký theo dõi kết nối, tin nhắn và hoạt động nhóm.
         logArea.setEditable(false);
         logArea.setLineWrap(true);
         logArea.setWrapStyleWord(true);
@@ -137,6 +145,7 @@ public class ServerFrame extends JFrame {
         UiTheme.styleScrollPane(scrollPane, "Nhật ký kết nối");
         root.add(scrollPane, BorderLayout.CENTER);
 
+        // Vùng bên phải: 2 tab quản trị Người dùng và Nhóm.
         UiTheme.styleTabs(sideTabs);
         sideTabs.addTab("Người dùng", buildUsersPanel());
         sideTabs.addTab("Nhóm", buildGroupsPanel());
@@ -193,6 +202,7 @@ public class ServerFrame extends JFrame {
             return;
         }
 
+        // Tạo ChatServer và gắn các callback cập nhật giao diện (tự động chấp nhận kết nối).
         ChatServer newServer = new ChatServer(this::appendLog);
         newServer.setClientCountListener(count -> refreshStatus());
         newServer.setGroupCountListener(count -> refreshStatus());
@@ -209,6 +219,7 @@ public class ServerFrame extends JFrame {
             return;
         }
 
+        // Nút Khởi động chỉ dùng trên EDT, mở ServerSocket và cập nhật nút điều khiển.
         server = newServer;
         portField.setEnabled(false);
         startButton.setEnabled(false);
@@ -486,6 +497,7 @@ public class ServerFrame extends JFrame {
         if (current == null || group == null || member == null) {
             return;
         }
+        // Kiểm tra điều kiện tối thiểu 3 thành viên trước khi hiện hộp thoại xác nhận xóa.
         if (group.getMemberCount() <= Protocol.MIN_GROUP_MEMBERS) {
             showError("Không thể xóa thành viên khi nhóm " + group.getName() + " chỉ còn "
                     + group.getMemberCount() + " thành viên (tối thiểu "

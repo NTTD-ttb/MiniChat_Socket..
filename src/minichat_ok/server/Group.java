@@ -1,11 +1,14 @@
 package minichat_ok.server;
 
+// Danh sách/tập hợp chuẩn của Java để trả về bản sao danh sách thành viên
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+// Tập hợp an toàn đa luồng: cho phép 1 luồng đang đọc phát tin trong khi luồng khác thêm/xóa thành viên
 import java.util.concurrent.CopyOnWriteArraySet;
 
+// Hằng số giới hạn độ dài tên nhóm từ lớp Protocol
 import minichat_ok.common.Protocol;
 
 /**
@@ -34,10 +37,15 @@ public final class Group {
     /** Độ dài tối đa của tên nhóm (do trưởng nhóm/quản trị viên Server đặt). */
     public static final int MAX_NAME_LENGTH = Protocol.MAX_GROUP_NAME_LENGTH;
 
+    /** Mã định danh nội bộ không đổi của nhóm (ví dụ G1). */
     private final String id;
+    /** Trưởng nhóm hiện tại; dùng volatile để mọi luồng thấy ngay khi chuyển quyền. */
     private volatile String owner;
+    /** Tên hiển thị của nhóm; trưởng nhóm hoặc Server có thể đổi. */
     private volatile String name;
+    /** Tập thành viên dùng CopyOnWriteArraySet để vừa phát tin vừa thêm/xóa an toàn. */
     private final Set<String> members;
+    /** Tập tên các client đã xin vào nhóm và đang chờ trưởng nhóm duyệt. */
     private final Set<String> joinRequests = new CopyOnWriteArraySet<>();
 
     /**
